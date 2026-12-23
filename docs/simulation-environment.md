@@ -1,0 +1,131 @@
+# Simulation Environment
+
+## Purpose
+
+The simulation environment models a vehicle assembled from rigid body parts
+and powered by virtual machinery. It must support one vehicle or several
+vehicles in air, freshwater, seawater, and mixed air-water regions.
+
+## Coordinate system and units
+
+- Use right-handed coordinates with **X forward**, **Y right**, and **Z up**.
+- Store physics values in SI units: meters, kilograms, seconds, radians,
+  newtons, and pascals.
+- Render and expose converted units in the interface; do not use converted
+  units in physics calculations.
+- Use fixed-step integration at 120 Hz for gameplay physics. A smaller
+  240 Hz step is acceptable for a high-fidelity mode.
+- Use substeps for fast mechanisms and collision events, with a maximum of
+  8 substeps per frame.
+
+## Rigid-body model
+
+Each assembly part contributes mass, center of mass, moments of inertia,
+collision shape, buoyancy behavior, and aerodynamic or hydrodynamic
+properties. The construction system aggregates these properties into a
+single rigid body or a constrained rigid-body graph.
+
+Required representations:
+
+- Part transform relative to the vehicle frame.
+- World transform for integrated position and rotation.
+- Linear velocity and angular velocity.
+- Inverse mass and inverse inertia tensor.
+- Forces and torques accumulated during each physics step.
+- Joint or mount constraints for wheels, treads, rotors, propellers,
+  hinges, and other moving assemblies.
+
+The center of buoyancy and center of pressure may differ from the center of
+mass. The final combined force must be applied at the correct world location,
+not merely as a force at the assembly center.
+
+## Aerodynamics
+
+For each submerged aerodynamic surface or rotor disk:
+
+`F_drag = -0.5 * rho * Cd * A * |v| * v`
+
+Where:
+
+- `rho` is air density.
+- `Cd` is the drag coefficient.
+- `A` is the effective projected area relative to the velocity direction.
+- `v` is relative fluid velocity.
+
+Support at least:
+
+- Constant drag coefficients.
+- Reynolds-number-dependent drag for rotating components.
+- Lift from simplified airfoil surfaces.
+- Prop-wash and rotor downwash.
+- Compressible-density approximation for altitude up to normal ground-use
+  ranges.
+
+Do not assume the major vehicle area is perpendicular to every movement
+direction. Resolve drag by local surfaces and surface normals.
+
+## Hydrodynamics
+
+Use an approximation suitable for real-time gameplay:
+
+1. Locate submerged volume with triangle or convex-slice sampling.
+2. Calculate submerged area and volume.
+3. Calculate buoyancy as `rho * g * submergedVolume`.
+4. Apply buoyancy opposite gravity through the submerged centroid.
+5. Calculate quadratic drag on submerged surfaces.
+6. Calculate added-mass resistance for rapid acceleration through water.
+7. Apply thrust in the local propeller or thruster direction.
+
+Fresh water defaults to 1000 kg/m^3. Seawater defaults to 1025 kg/m^3.
+Environment settings may adjust density and temperature.
+
+## Water-air boundary
+
+A part partly above and partly below the fluid surface must receive separate
+air and water forces. Surface crossing must generate stable buoyancy and
+localized damping rather than an abrupt force or discontinuous simulation
+step.
+
+The initial implementation may use convex volume slicing. Later versions may
+add surface waves and fluid flow fields.
+
+## Gravity and environment
+
+Define a global gravity vector, defaulting to Earth gravity
+`(0, 0, -9.81) m/s^2`. Allow gravity, fluid density, fluid velocity,
+temperature, wind, and current to vary by named environment.
+
+## Terrain and collisions
+
+Support:
+
+- Convex rigid-body collision shapes.
+- Static terrain and moving platforms.
+- Ground, water, and air classification.
+- Continuous or swept collision checks for high-speed propellers and vehicles.
+- Wheel, tread, skid, and landing-gear contact materials.
+- Separate coefficients of static and rolling friction.
+- Torque limits and slip for propulsion devices.
+
+## Determinism and stability
+
+- Fixed-point or deterministic per-assembly simulation options are required
+  for reproducible tests.
+- The active scene seed, environment, parts, controls, and physics settings
+  must be stored in a scenario definition.
+- Time must not be advanced directly by variable frame rendering time.
+- Clamp extreme forces and velocities only when explicitly configured.
+- Expose measured force, torque, thrust, drag, buoyancy, and velocity values
+  for debugging.
+
+## Platform target
+
+Desktop and mobile use the same simulation API. Mobile devices may reduce:
+
+- Shadow and water-rendering quality.
+- Particle and trail density.
+- Physics substep count.
+- Terrain mesh complexity.
+
+They must not change physical results unless the user selected a lower
+fidelity physics mode.
