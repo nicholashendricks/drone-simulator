@@ -25,6 +25,22 @@ vehicle states, and mission outcomes understandable.
 - **Realism first:** provide minimal assists and avoid changing physics to
   make a design appear successful.
 
+## Technical direction
+
+- Deliver an installable, offline-capable browser app (PWA) using browser-
+  provided WebGPU.
+- Implement the app, UI, renderer, audio, and simulation in-house. Use Rust
+  compiled to WebAssembly with a small hand-written JavaScript host for
+  browser APIs. Do not use TypeScript or third-party runtime libraries.
+- Use browser and operating-system APIs as hardware/platform interfaces; do
+  not write GPU drivers or browser implementations.
+- Build and validate desktop support on Windows and Linux first. Add Android
+  and iOS after the desktop vertical slice; target high-end phones.
+- Store vehicle designs and run results locally. Cloud accounts and sync are
+  outside the first release.
+- Runs should be repeatable on the same device and build. Small numerical
+  differences between devices are acceptable.
+
 ## Users
 
 ### Drone builder
@@ -51,8 +67,8 @@ telemetry.
    then adjust the design or configuration and try again.
 
 Saved vehicle designs and scenario settings should be reusable across
-activities. Test and mission runs should be repeatable with the same scenario
-and simulation settings.
+activities. Test and mission runs should be repeatable on the same device
+and build with the same scenario and simulation settings.
 
 ## Activity modes
 
@@ -109,17 +125,22 @@ assembled vehicle, and save named designs. The part catalog includes:
 The builder must communicate part compatibility, attachment state, mass,
 center of mass, power requirements, and basic capability warnings. Physics
 properties and construction rules follow the existing material, machinery,
-and vehicle specifications.
+and vehicle specifications. Parts snap to compatible mounts and connectors;
+users may make fine placement adjustments when needed.
 
 ## Drone and component assets
 
-Drones and reusable components are first-class assets, stored as editable,
-versioned data manifests. A complete drone asset describes its assembly and
-references its component assets; component assets describe parts such as
-motors, engines, rotors, batteries, wheels, and propellers. Manifests link to
-reusable mesh files rather than embedding geometry, and include transforms,
-attachment points, and physical configuration needed to assemble and simulate
-the asset.
+Drones and reusable components are first-class, versioned glTF/GLB assets.
+The in-house loader supports standard mesh data and a versioned custom glTF
+extension for simulator-specific data. The extension describes assemblies
+and components such as motors, engines, rotors, batteries, wheels, and
+propellers, including physical configuration, transforms, attachment points,
+and product provenance.
+
+Assets may reference reusable component files or embed component definitions
+in a complete drone asset. Both forms must resolve to the same validated
+simulation model. The initial catalog is curated and built in; user asset
+imports are deferred.
 
 Catalog entries may represent either a specific real-world product or a
 generic simulated component. A product-backed entry must identify its
@@ -131,14 +152,13 @@ estimated; do not present missing or estimated data as verified product
 specifications. Keep generic entries clearly distinguishable from exact
 product entries.
 
-Mesh references must include the asset location and enough metadata to load
-the mesh at the correct scale and orientation. Track mesh source and usage
-rights. If an exact product mesh is unavailable or cannot be used, a clearly
-labeled approximate mesh may represent the product while preserving its
-verified specifications. Unclear mesh licensing is not a basis for including
-the mesh.
+Mesh data must load at the correct scale and orientation. Track mesh source
+and usage rights. If an exact product mesh is unavailable or cannot be used,
+a clearly labeled approximate mesh may represent the product while
+preserving its verified specifications. Unclear mesh licensing is not a
+basis for including the mesh.
 
-Manifests must be validated for required fields, units, references, and
+Assets must be validated for required fields, units, references, and
 compatible attachment interfaces. Asset versions are immutable once used in
 a saved design or run; updates create a new version so simulation results
 remain reproducible.
@@ -195,23 +215,24 @@ change physics behavior.
 Desktop and phone users receive the full construction, mission, test, and
 sandbox experience. The interface adapts input and layout to each device:
 
-- Desktop supports mouse and keyboard for camera, construction, menus, and
-  simulation controls.
+- Desktop prioritizes gamepad controls, with keyboard and mouse alternatives
+  for camera, construction, menus, and simulation controls.
 - Phones use touch-friendly part placement, camera gestures, and controls.
 - Telemetry and result views must remain legible on narrow screens.
 - Simulation controls include pause, resume, restart, camera selection, and
   available manual intervention.
 
-On constrained devices, the app may reduce visual detail and simulation
-fidelity only through an explicit, understandable setting. Scenario outcomes
-must identify the selected fidelity mode so results are not misleading.
+The PWA must support full offline use after its initial download, including
+building and simulation with the built-in catalog and scenarios. Saved
+designs and run records remain in local browser storage. Visual detail may
+adapt to device capability, but it must not silently change physics behavior.
 
 ## High-level system boundaries
 
 - **Construction:** part catalog, assembly editing, compatibility checks,
   saved vehicle designs, and derived assembly properties.
-- **Asset catalog:** versioned drone and component manifests, product
-  provenance, mesh references, and validation.
+- **Asset catalog:** versioned drone and component glTF assets, product
+  provenance, custom extension data, and validation.
 - **Simulation:** deterministic physics, environment interaction, vehicle
   machinery, and telemetry.
 - **Autonomy:** configurable behaviors that consume scenario objectives and
@@ -223,13 +244,21 @@ must identify the selected fidelity mode so results are not misleading.
 
 Scenario definitions should be data-driven and versioned. A run record
 references the vehicle design, scenario version, autonomy configuration,
-simulation settings, and fidelity mode used.
+simulation settings, and asset versions used.
+
+## First playable milestone
+
+- Run on Windows and Linux desktop browsers.
+- Build a quadcopter from compatible components.
+- Configure a built-in autonomous behavior to navigate to a waypoint.
+- Run the simulation, pause it, inspect telemetry, and intervene.
+- Use a repeatable scenario and save the design and run locally.
 
 ## First-release scope
 
 ### Included
 
-- Full desktop and phone workflows.
+- Full desktop and high-end phone workflows, with desktop delivered first.
 - Single-drone missions.
 - Curated built-in missions and test levels.
 - Free-build sandbox with configurable environment.
@@ -248,15 +277,16 @@ simulation settings, and fidelity mode used.
 
 ## Initial acceptance criteria
 
-- A user can build or select a drone, save its design, and load it into a
-  mission, test, or sandbox.
-- Drone and component assets use versioned editable manifests with reusable
-  mesh references and traceable real-product specifications where available.
+- The desktop milestone can build a quadcopter, run an autonomous waypoint
+  mission, and inspect telemetry.
+- Drone and component assets use versioned glTF/GLB files, the custom
+  simulator extension, and traceable real-product specifications where
+  available.
 - A mission can run an autonomous behavior to complete or fail a set of
   objectives and explain the outcome.
 - A user can pause a run, inspect relevant telemetry, resume, or intervene.
 - Test environments produce repeatable, comparable measurements for their
   stated capability.
-- The full core workflow is available on desktop and phone, with device-
-  appropriate controls and layouts.
+- The full core workflow is available offline on Windows, Linux, Android, and
+  iOS, with device-appropriate controls and layouts.
 - Rendering quality changes do not silently alter physics results.

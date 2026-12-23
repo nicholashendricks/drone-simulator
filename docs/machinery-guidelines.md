@@ -4,8 +4,9 @@
 
 Machinery components convert stored energy into force and motion. Every
 machinery part should expose a common interface and domain-specific physics
-parameters. Components should be represented as reusable, versioned assets
-that can be referenced by a complete drone design.
+parameters. Components should be represented as reusable, versioned glTF/GLB
+assets that can be referenced by a complete drone design. Simulator-specific
+properties use the in-house versioned glTF extension.
 
 ## Product-backed component data
 
@@ -17,11 +18,11 @@ manufacturer-published, measured, or estimated so estimated values are not
 mistaken for verified specifications. Missing values must remain explicit
 rather than being invented.
 
-Component manifests reference reusable meshes and record their source,
-scale, orientation, and usage rights. If a product mesh is unavailable or
-restricted, use a clearly labeled approximate mesh without changing or
-misrepresenting the product specifications. Generic components must remain
-distinguishable from entries for exact products.
+Component assets may reference reusable meshes or embed their mesh data, and
+record mesh source, scale, orientation, and usage rights. If a product mesh
+is unavailable or restricted, use a clearly labeled approximate mesh
+without changing or misrepresenting the product specifications. Generic
+components must remain distinguishable from entries for exact products.
 
 ## Common component properties
 
