@@ -95,6 +95,33 @@ Define a global gravity vector, defaulting to Earth gravity
 `(0, 0, -9.81) m/s^2`. Allow gravity, fluid density, fluid velocity,
 temperature, wind, and current to vary by named environment.
 
+## World options
+
+Each world exposes a settings panel for environment conditions and sensor
+interference. Users can change supported settings at any time while a
+simulation is running; changes take effect in the next physics update.
+Mission-defined limits may disable individual controls, but the UI must
+identify them as locked rather than silently ignoring changes.
+
+Initial world controls include:
+
+- **Wind:** enable or disable wind and adjust speed and direction. Display
+  direction as a compass heading and as a world-space vector. The configured
+  wind is the air velocity relative to the world and affects vehicle forces
+  and air-relative sensor readings.
+- **GNSS/GPS blocking:** enable or disable satellite-signal denial for the
+  world. When enabled, GNSS receivers lose or degrade fixes according to
+  receiver settings and scenario occlusion; this does not disable unrelated
+  sensors or directly move the vehicle.
+- **Sensor interference:** enable supported environmental interference
+  effects, such as magnetic disturbance or radar/acoustic clutter, when the
+  selected world defines them.
+
+World changes are scenario events. Record the setting, old and new values,
+and simulation time in the run record. Resetting a run restores its initial
+world configuration. Fixed-step physics consumes the latest world settings
+without using render-frame timing.
+
 ## Terrain and collisions
 
 Support:

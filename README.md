@@ -19,6 +19,7 @@ real-product specifications.
 - [Floating Drone](docs/vehicle-floating.md)
 - [Material Guidelines](docs/material-guidelines.md)
 - [Machinery Guidelines](docs/machinery-guidelines.md)
+- [Sensor Guidelines](docs/sensor-guidelines.md)
 
 ## Run the prototype
 
@@ -38,7 +39,7 @@ available as an alternative. Runs are saved in local browser storage.
 
 ## Development priorities
 
-1. Validate the desktop waypoint-flight vertical slice.
+1. Build the sensor-driven desktop waypoint-flight vertical slice.
 2. Replace prototype parameters with sourced, product-backed assets.
 3. Build the versioned glTF extension and in-house asset loader.
 4. Expand the physics core and add land and water vehicle types.

@@ -105,6 +105,16 @@ include:
 Each test defines measurement points, test conditions, and a result summary
 so runs can be compared after design changes.
 
+### World settings
+
+Every world provides an environment panel for available conditions and
+sensor interference. Users can change supported settings during a run, with
+changes applied by the next physics update. Initial controls include a
+GNSS/GPS-blocking toggle and wind enable, speed, and direction. Wind affects
+both vehicle forces and air-relative sensor outputs. World changes are
+time-stamped in run records; resetting a run restores its initial settings.
+Mission rules may lock a setting but must show that it is locked.
+
 ### Free-build sandbox
 
 An open-ended area lets users construct and test designs without mission
@@ -143,6 +153,12 @@ in a complete drone asset. Both forms must resolve to the same validated
 simulation model. The initial catalog is curated and built in; user asset
 imports are deferred.
 
+Sensors are first-class components with real-world or generic product
+definitions. The catalog includes navigation, imaging, thermal/IR, ranging,
+environmental, vehicle-feedback, and water-operation sensors. Refer to
+[Sensor Guidelines](sensor-guidelines.md) for modeled measurements, sensor
+limits, noise, latency, and failure behavior.
+
 Catalog entries may represent either a specific real-world product or a
 generic simulated component. A product-backed entry must identify its
 manufacturer and model and retain source URLs for its specifications. Store
@@ -176,6 +192,11 @@ objective parameters, for example:
 - Approach, carry, tow, or deliver a payload.
 - Return to a designated location.
 
+Autonomy consumes timestamped, imperfect sensor samples. It does not receive
+direct access to hidden simulation state. The first sensor-enabled
+waypoint-flight slice must use IMU, GNSS, barometer, and a configurable
+forward range sensor; the full sensor catalog is added in stages.
+
 The simulation distinguishes autonomy commands from manual user intervention.
 Users can pause, inspect, resume, or take control where the vehicle supports
 it. An intervention should be visible in the run record and included in
@@ -205,11 +226,11 @@ realistic drag, lift, thrust, buoyancy, wheel friction, and component limits.
 Refer to [Simulation Environment](simulation-environment.md) and the
 vehicle-specific specifications for physics requirements.
 
-Environments define terrain, fluid, gravity, wind, current, obstacles,
-targets, and test fixtures. Missions and tests reference named environments
-and scenario parameters rather than embedding rules in the user interface.
-Rendering quality may adapt to device capability, but should not silently
-change physics behavior.
+Environments define terrain, fluid, gravity, wind, current, sensor
+interference, obstacles, targets, and test fixtures. Missions and tests
+reference named environments and scenario parameters rather than embedding
+rules in the user interface. Rendering quality may adapt to device
+capability, but should not silently change physics behavior.
 
 ## Cross-platform experience
 
@@ -235,9 +256,9 @@ adapt to device capability, but it must not silently change physics behavior.
 - **Asset catalog:** versioned drone and component glTF assets, product
   provenance, custom extension data, and validation.
 - **Simulation:** deterministic physics, environment interaction, vehicle
-  machinery, and telemetry.
+  machinery, simulated sensors, and telemetry.
 - **Autonomy:** configurable behaviors that consume scenario objectives and
-  vehicle state, then issue control targets.
+  sensor samples, then issue control targets.
 - **Scenario runtime:** level loading, objective state, test fixtures,
   simulation lifecycle, and run records.
 - **Presentation:** desktop and touch interfaces, 3D visualization, gauges,
@@ -245,7 +266,8 @@ adapt to device capability, but it must not silently change physics behavior.
 
 Scenario definitions should be data-driven and versioned. A run record
 references the vehicle design, scenario version, autonomy configuration,
-simulation settings, and asset versions used.
+simulation settings, asset versions, and time-stamped world-option changes
+used.
 
 ## First playable milestone
 
@@ -279,7 +301,10 @@ simulation settings, and asset versions used.
 ## Initial acceptance criteria
 
 - The desktop milestone can build a quadcopter, run an autonomous waypoint
-  mission, and inspect telemetry.
+  mission using simulated sensor readings, and inspect telemetry.
+- Sensor assets model real-world limitations such as field of view, range,
+  update rate, accuracy, noise, latency, occlusion, and failure states.
+- Autonomy does not consume hidden ground-truth simulation state.
 - Drone and component assets use versioned glTF/GLB files, the custom
   simulator extension, and traceable real-product specifications where
   available.
@@ -288,6 +313,9 @@ simulation settings, and asset versions used.
 - A user can pause a run, inspect relevant telemetry, resume, or intervene.
 - Test environments produce repeatable, comparable measurements for their
   stated capability.
+- Users can adjust wind speed and direction and toggle GPS blocking during a
+  run; the changes affect physics or sensor outputs and appear in the run
+  record.
 - The full core workflow is available offline on Windows, Linux, Android, and
   iOS, with device-appropriate controls and layouts.
 - Rendering quality changes do not silently alter physics results.
