@@ -133,7 +133,9 @@ input[type="range"] { width: 100%; height: 15px; margin: 0; accent-color: var(--
   .footerbar { gap: 8px; padding: 0 10px; font-size: 7px; }
   .viewport-bottom-left, .viewport-help { display: none; }
   .mobile-flight-ui { display: block; position: absolute; z-index: 3; inset: 0; pointer-events: none; }
-  #fly-mode-button { position: absolute; top: 57px; right: 12px; min-height: 32px; pointer-events: auto; }
+  #fly-mode-button, #world-settings-button { position: absolute; top: 57px; min-height: 32px; pointer-events: auto; }
+  #fly-mode-button { right: 12px; }
+  #world-settings-button { left: 12px; }
   .mobile-sticks { display: none; position: absolute; right: 10px; bottom: 12px; left: 10px; align-items: flex-end; justify-content: space-between; }
   .mobile-sticks.active { display: flex; }
   .stick-control { display: flex; flex-direction: column; align-items: center; gap: 5px; pointer-events: none; }

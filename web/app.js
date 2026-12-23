@@ -25,8 +25,6 @@ const touchFlight = {
 async function start() {
   registerServiceWorker();
   renderer = new DroneRenderer(canvas);
-  await renderer.initialize();
-
   const response = await fetch("./sim.wasm");
   if (!response.ok) {
     throw new Error("Simulation module not found. Run scripts/build-web.sh first.");
@@ -38,8 +36,15 @@ async function start() {
   }
 
   bindControls();
-  startupMessage.classList.add("hidden");
-  runtimeStatus.textContent = "WEBGPU · WASM READY";
+  try {
+    await renderer.initialize();
+    startupMessage.classList.add("hidden");
+    runtimeStatus.textContent = "WEBGPU · WASM READY";
+  } catch (error) {
+    console.error("3D renderer could not start:", error);
+    startupMessage.textContent = `${error.message} Controls and simulation remain available.`;
+    runtimeStatus.textContent = "SIMULATION READY · RENDERER UNAVAILABLE";
+  }
   requestAnimationFrame(frame);
 }
 
@@ -79,6 +84,9 @@ function bindControls() {
   $("show-airflow").addEventListener("change", applyVisualizations);
   $("show-rotor-wake").addEventListener("change", applyVisualizations);
   $("fly-mode-button").addEventListener("click", toggleAutonomy);
+  $("world-settings-button").addEventListener("click", () => {
+    $("world-card").scrollIntoView({ behavior: "smooth", block: "center" });
+  });
   bindVirtualStick("left", "left-stick-base", "left-stick-knob");
   bindVirtualStick("right", "right-stick-base", "right-stick-knob");
   applyWind();
@@ -344,15 +352,21 @@ function frame(now) {
   wasm.sim_tick(elapsed);
 
   const vertexCount = wasm.sim_render_vertices();
-  renderer.render(
-    wasm.memory,
-    wasm.sim_render_buffer_ptr(),
-    vertexCount,
-    {
-      position: [wasm.sim_position_x(), wasm.sim_position_y(), wasm.sim_position_z()],
-      attitude: [wasm.sim_attitude_x(), wasm.sim_attitude_y(), wasm.sim_attitude_z()],
-    },
-  );
+  try {
+    renderer.render(
+      wasm.memory,
+      wasm.sim_render_buffer_ptr(),
+      vertexCount,
+      {
+        position: [wasm.sim_position_x(), wasm.sim_position_y(), wasm.sim_position_z()],
+        attitude: [wasm.sim_attitude_x(), wasm.sim_attitude_y(), wasm.sim_attitude_z()],
+      },
+    );
+  } catch (error) {
+    console.error("3D rendering failed:", error);
+    runtimeStatus.textContent = "SIMULATION RUNNING · RENDERING FAILED";
+    renderer.device = null;
+  }
 
   if (now - lastTelemetryUpdate >= 100) {
     updateTelemetry();
