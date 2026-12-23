@@ -93,8 +93,9 @@ or failed.
 Repeatable test levels isolate vehicle capabilities. Initial test fixtures
 include:
 
-- **Hill waypoint course:** three ordered waypoints on uneven hilly terrain
-  with column obstacles and adjustable wind and weather.
+- **Hill waypoint course:** six ordered waypoints on uneven hilly terrain,
+  forming a continuous loop around column obstacles with adjustable wind and
+  weather.
 - **Wind tunnel:** controlled air speed and direction for measuring drag,
   stability, and lift.
 - **Lift test:** measure payload capacity, hover margin, and energy use.
@@ -113,18 +114,23 @@ Every world provides an environment panel for available conditions and
 sensor interference. Users can change supported settings during a run, with
 changes applied by the next physics update. Initial controls include a
 GNSS/GPS-blocking toggle; wind speed and direction; rain, fog, and snow;
-ground material selection, including concrete and mud; water murkiness; and
-water-current speed and direction. Conditions affect physics and sensors as
-appropriate: wind and currents alter fluid-relative forces, surface
-materials change traction, and weather or water murkiness reduces relevant
-sensor visibility. World changes are time-stamped in run records; resetting
-a run restores its initial settings. Mission rules may lock a setting but
-must show that it is locked.
+directional sunlight enabled state, azimuth, elevation, intensity, and color
+temperature; and a drone-mounted spotlight with enabled state, intensity,
+and beam angle; ground material selection, including concrete and mud; water
+murkiness; and water-current speed and direction. Conditions affect physics
+and sensors as appropriate: wind and currents alter fluid-relative forces,
+surface materials change traction, and weather or water murkiness reduces
+relevant sensor visibility. Directional light and spotlight controls affect
+scene rendering. World changes are time-stamped in run records; resetting
+simulation state preserves current world settings. Mission rules may lock a
+setting but must show that it is locked.
 
 The 3D viewport can show wind vectors and rotor wake so users can inspect
 airflow around a drone. Rain and snow have visible particle effects, and fog
-has a visibility overlay. The initial prototype visualizes a simplified
-airflow field; it is not a full computational-fluid-dynamics solver.
+has a visibility overlay. The sky uses a procedural cloud texture; directional
+sunlight and the drone spotlight visibly shade textured meshes. The initial
+prototype visualizes a simplified airflow field; it is not a full
+computational-fluid-dynamics solver.
 
 ### Free-build sandbox
 
@@ -152,12 +158,13 @@ users may make fine placement adjustments when needed.
 
 ## Drone and component assets
 
-Drones and reusable components are first-class, versioned glTF/GLB assets.
-The in-house loader supports standard mesh data and a versioned custom glTF
-extension for simulator-specific data. The extension describes assemblies
-and components such as motors, engines, rotors, batteries, wheels, and
-propellers, including physical configuration, transforms, attachment points,
-and product provenance.
+Drones, components, and level geometry are first-class, versioned glTF 2.0
+assets. The in-house loader reads standard nodes, triangle meshes, vertex
+attributes, PBR base-color materials, and textures. A versioned custom glTF
+extension for simulator-specific data is planned but is not yet implemented.
+It will describe assemblies and components such as motors, engines, rotors,
+batteries, wheels, and propellers, including physical configuration,
+transforms, attachment points, and product provenance.
 
 Assets may reference reusable component files or embed component definitions
 in a complete drone asset. Both forms must resolve to the same validated
@@ -292,7 +299,8 @@ used.
 
 - Run on Windows and Linux desktop browsers.
 - Build a quadcopter from compatible components.
-- Navigate a three-waypoint hill course with column obstacles.
+- Navigate a six-waypoint hill course that loops continuously around column
+  obstacles.
 - Adjust wind speed/direction and toggle rain, fog, snow, airflow, and rotor
   wake visualizations during the run.
 - Use phone flight mode with two touch sticks and an onboard forward view.
@@ -338,6 +346,12 @@ used.
 - Users can adjust wind speed and direction and toggle GPS blocking during a
   run; the changes affect physics or sensor outputs and appear in the run
   record.
+- Users can adjust directional light azimuth, elevation, intensity, color
+  temperature, and enabled state; resetting the simulation preserves these
+  settings and the current weather.
+- The drone-mounted spotlight follows the drone's forward direction, lights
+  nearby surfaces within its beam, and exposes intensity and beam-angle
+  controls.
 - Users can adjust rain, fog, snow, ground material, water murkiness, and
   water current during a run; applicable physics or sensor effects are
   reflected and recorded.

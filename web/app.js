@@ -38,8 +38,12 @@ async function start() {
   bindControls();
   try {
     await renderer.initialize();
+    await Promise.all([
+      renderer.loadGltf("./assets/hill-course.gltf", "world"),
+      renderer.loadGltf("./assets/quadcopter.gltf", "drone"),
+    ]);
     startupMessage.classList.add("hidden");
-    runtimeStatus.textContent = "WEBGPU · WASM READY";
+    runtimeStatus.textContent = "WEBGPU · GLTF ASSETS READY";
   } catch (error) {
     console.error("3D renderer could not start:", error);
     startupMessage.textContent = `${error.message} Controls and simulation remain available.`;
@@ -81,6 +85,27 @@ function bindControls() {
       recordWeatherChange();
     });
   }
+  $("directional-light-enabled").addEventListener("change", () => {
+    applyDirectionalLight();
+    recordDirectionalLightChange();
+  });
+  for (const id of [
+    "directional-light-azimuth",
+    "directional-light-elevation",
+    "directional-light-intensity",
+    "directional-light-temperature",
+  ]) {
+    $(id).addEventListener("input", applyDirectionalLight);
+    $(id).addEventListener("change", recordDirectionalLightChange);
+  }
+  $("drone-spotlight-enabled").addEventListener("change", () => {
+    applyDroneSpotlight();
+    recordDroneSpotlightChange();
+  });
+  for (const id of ["drone-spotlight-intensity", "drone-spotlight-angle"]) {
+    $(id).addEventListener("input", applyDroneSpotlight);
+    $(id).addEventListener("change", recordDroneSpotlightChange);
+  }
   $("show-airflow").addEventListener("change", applyVisualizations);
   $("show-rotor-wake").addEventListener("change", applyVisualizations);
   $("fly-mode-button").addEventListener("click", toggleAutonomy);
@@ -91,6 +116,8 @@ function bindControls() {
   bindVirtualStick("right", "right-stick-base", "right-stick-knob");
   applyWind();
   applyWeather();
+  applyDirectionalLight();
+  applyDroneSpotlight();
   applyVisualizations();
   syncFlightMode();
 
@@ -129,6 +156,58 @@ function recordWeatherChange() {
     fog: $("weather-fog").checked,
     snow: $("weather-snow").checked,
   });
+}
+
+function directionalLightSettings() {
+  return {
+    enabled: $("directional-light-enabled").checked,
+    azimuthDegrees: Number($("directional-light-azimuth").value),
+    elevationDegrees: Number($("directional-light-elevation").value),
+    intensity: Number($("directional-light-intensity").value),
+    colorTemperatureKelvin: Number($("directional-light-temperature").value),
+  };
+}
+
+function applyDirectionalLight() {
+  const settings = directionalLightSettings();
+  renderer.setDirectionalLight({
+    enabled: settings.enabled,
+    azimuth: settings.azimuthDegrees,
+    elevation: settings.elevationDegrees,
+    intensity: settings.intensity,
+    temperature: settings.colorTemperatureKelvin,
+  });
+  $("directional-light-azimuth-value").textContent = `${settings.azimuthDegrees}°`;
+  $("directional-light-elevation-value").textContent = `${settings.elevationDegrees}°`;
+  $("directional-light-intensity-value").textContent = `${settings.intensity.toFixed(2)}×`;
+  $("directional-light-temperature-value").textContent = `${settings.colorTemperatureKelvin} K`;
+}
+
+function recordDirectionalLightChange() {
+  recordWorldChange("directional-light", directionalLightSettings());
+}
+
+function droneSpotlightSettings() {
+  return {
+    enabled: $("drone-spotlight-enabled").checked,
+    intensity: Number($("drone-spotlight-intensity").value),
+    beamAngleDegrees: Number($("drone-spotlight-angle").value),
+  };
+}
+
+function applyDroneSpotlight() {
+  const settings = droneSpotlightSettings();
+  renderer.setDroneSpotlight({
+    enabled: settings.enabled,
+    intensity: settings.intensity,
+    beamAngle: settings.beamAngleDegrees,
+  });
+  $("drone-spotlight-intensity-value").textContent = `${settings.intensity.toFixed(1)}×`;
+  $("drone-spotlight-angle-value").textContent = `${settings.beamAngleDegrees}°`;
+}
+
+function recordDroneSpotlightChange() {
+  recordWorldChange("drone-spotlight", droneSpotlightSettings());
 }
 
 function applyWind() {
@@ -292,19 +371,18 @@ function resetSimulation() {
   wasm?.sim_reset();
   paused = false;
   worldChanges.length = 0;
-  $("wind-speed").value = "0";
-  $("wind-direction").value = "0";
-  $("weather-rain").checked = false;
-  $("weather-fog").checked = false;
-  $("weather-snow").checked = false;
   resetTouchSticks();
   $("pause-button").textContent = "Pause";
   $("objective-status").textContent = "In progress";
   $("objective-dot").classList.remove("complete");
   $("save-status").textContent = "";
-  runtimeStatus.textContent = "WEBGPU · WASM READY";
+  runtimeStatus.textContent = renderer?.device
+    ? "WEBGPU · GLTF ASSETS READY"
+    : "SIMULATION READY · RENDERER UNAVAILABLE";
   applyWind();
   applyWeather();
+  applyDirectionalLight();
+  applyDroneSpotlight();
   applyVisualizations();
   syncFlightMode();
 }
@@ -389,6 +467,7 @@ function updateTelemetry() {
   $("position-readout").textContent = `Position ${x.toFixed(2)}, ${y.toFixed(2)}, ${z.toFixed(2)} m`;
   const waypointIndex = wasm.sim_waypoint_index();
   const waypointCount = wasm.sim_waypoint_count();
+  const lapsCompleted = wasm.sim_waypoint_lap_count();
   $("waypoint-progress").textContent = `${waypointIndex} / ${waypointCount}`;
   $("target-x").textContent = `${wasm.sim_waypoint_x().toFixed(1)} m`;
   $("target-y").textContent = `${wasm.sim_waypoint_y().toFixed(1)} m`;
@@ -396,8 +475,8 @@ function updateTelemetry() {
   for (let index = 0; index < 4; index += 1) {
     $(`rpm-${index}`).textContent = Math.round(wasm.sim_motor_rpm(index)).toLocaleString();
   }
-  if (wasm.sim_waypoint_reached() !== 0) {
-    $("objective-status").textContent = "Course complete";
+  if (lapsCompleted > 0) {
+    $("objective-status").textContent = `Lap ${lapsCompleted + 1} · Waypoint ${waypointIndex + 1}`;
     $("objective-dot").classList.add("complete");
   } else {
     $("objective-status").textContent = `Waypoint ${waypointIndex + 1} in progress`;
@@ -409,7 +488,9 @@ function saveRun() {
   const result = {
     savedAt: new Date().toISOString(),
     waypointCount: wasm.sim_waypoint_count(),
-    waypointsCompleted: wasm.sim_waypoint_index(),
+    waypointIndex: wasm.sim_waypoint_index(),
+    waypointsCompleted: wasm.sim_waypoints_completed(),
+    lapsCompleted: wasm.sim_waypoint_lap_count(),
     elapsedSeconds: wasm.sim_elapsed_seconds(),
     position: [wasm.sim_position_x(), wasm.sim_position_y(), wasm.sim_position_z()],
     batteryWh: wasm.sim_battery_wh(),
@@ -422,6 +503,8 @@ function saveRun() {
       fog: $("weather-fog").checked,
       snow: $("weather-snow").checked,
     },
+    directionalLight: directionalLightSettings(),
+    droneSpotlight: droneSpotlightSettings(),
     worldChanges: [...worldChanges],
   };
   try {

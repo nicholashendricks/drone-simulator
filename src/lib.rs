@@ -12,10 +12,13 @@ const VEHICLE_MASS: f32 = 1.2;
 const BATTERY_CAPACITY_WH: f32 = 100.0;
 const MAX_RENDER_VERTICES: usize = 8192;
 const RENDER_FLOATS_PER_VERTEX: usize = 7;
-const WAYPOINTS: [Vec3; 3] = [
+const WAYPOINTS: [Vec3; 6] = [
     Vec3::new(3.0, 0.0, 2.0),
     Vec3::new(7.2, 3.2, 2.5),
-    Vec3::new(11.5, 0.0, 2.1),
+    Vec3::new(11.5, 4.8, 2.7),
+    Vec3::new(14.0, 3.5, 2.7),
+    Vec3::new(11.0, 7.0, 3.0),
+    Vec3::new(5.5, 6.0, 2.5),
 ];
 const COLUMNS: [(f32, f32, f32, f32); 3] = [
     (4.8, -1.6, 0.35, 2.8),
@@ -115,6 +118,7 @@ struct Simulation {
     attitude: Vec3,
     angular_velocity: Vec3,
     waypoint_index: usize,
+    waypoints_completed: u64,
     motor_rpm: [f32; 4],
     controls: Controls,
     wind_speed: f32,
@@ -139,6 +143,7 @@ impl Simulation {
             attitude: Vec3::ZERO,
             angular_velocity: Vec3::ZERO,
             waypoint_index: 0,
+            waypoints_completed: 0,
             motor_rpm: [0.0; 4],
             controls: Controls {
                 roll: 0.0,
@@ -162,11 +167,11 @@ impl Simulation {
     }
 
     fn waypoint(&self) -> Vec3 {
-        WAYPOINTS[self.waypoint_index.min(WAYPOINTS.len() - 1)]
+        WAYPOINTS[self.waypoint_index]
     }
 
     fn all_waypoints_reached(&self) -> bool {
-        self.waypoint_index >= WAYPOINTS.len()
+        self.waypoints_completed >= WAYPOINTS.len() as u64
     }
 
     fn wind_velocity(&self) -> Vec3 {
@@ -283,11 +288,9 @@ impl Simulation {
             (self.battery_wh - power_watts * dt / 3600.0).clamp(0.0, BATTERY_CAPACITY_WH);
         self.elapsed_seconds += dt;
 
-        if !self.all_waypoints_reached()
-            && (self.position - self.waypoint()).length() < 0.45
-            && self.velocity.length() < 0.55
-        {
-            self.waypoint_index += 1;
+        if (self.position - self.waypoint()).length() < 0.45 && self.velocity.length() < 0.55 {
+            self.waypoints_completed = self.waypoints_completed.saturating_add(1);
+            self.waypoint_index = (self.waypoint_index + 1) % WAYPOINTS.len();
         }
     }
 
@@ -525,12 +528,24 @@ pub extern "C" fn sim_autonomy_enabled() -> u32 {
 
 #[no_mangle]
 pub extern "C" fn sim_waypoint_index() -> u32 {
-    with_simulation(|simulation| simulation.waypoint_index.min(WAYPOINTS.len()) as u32)
+    with_simulation(|simulation| simulation.waypoint_index as u32)
 }
 
 #[no_mangle]
 pub extern "C" fn sim_waypoint_count() -> u32 {
     WAYPOINTS.len() as u32
+}
+
+#[no_mangle]
+pub extern "C" fn sim_waypoints_completed() -> u32 {
+    with_simulation(|simulation| simulation.waypoints_completed.min(u32::MAX as u64) as u32)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_waypoint_lap_count() -> u32 {
+    with_simulation(|simulation| {
+        (simulation.waypoints_completed / WAYPOINTS.len() as u64).min(u32::MAX as u64) as u32
+    })
 }
 
 #[no_mangle]
@@ -599,62 +614,6 @@ impl VertexWriter {
 }
 
 fn render_scene(simulation: &Simulation, writer: &mut VertexWriter) {
-    let grid_color = [0.23, 0.32, 0.29, 1.0];
-    for x in -5..=15 {
-        for y in -8..8 {
-            writer.line(
-                Vec3::new(
-                    x as f32,
-                    y as f32,
-                    terrain_height(x as f32, y as f32) + 0.015,
-                ),
-                Vec3::new(
-                    x as f32,
-                    (y + 1) as f32,
-                    terrain_height(x as f32, (y + 1) as f32) + 0.015,
-                ),
-                grid_color,
-            );
-        }
-    }
-    for y in -8..=8 {
-        for x in -5..15 {
-            writer.line(
-                Vec3::new(
-                    x as f32,
-                    y as f32,
-                    terrain_height(x as f32, y as f32) + 0.015,
-                ),
-                Vec3::new(
-                    (x + 1) as f32,
-                    y as f32,
-                    terrain_height((x + 1) as f32, y as f32) + 0.015,
-                ),
-                grid_color,
-            );
-        }
-    }
-
-    for (x, y, radius, height) in COLUMNS {
-        let base = terrain_height(x, y);
-        let top = base + height;
-        let color = [0.9, 0.42, 0.22, 1.0];
-        let segments = 12;
-        for segment in 0..segments {
-            let a0 = core::f32::consts::TAU * segment as f32 / segments as f32;
-            let a1 = core::f32::consts::TAU * (segment + 1) as f32 / segments as f32;
-            let bottom0 = Vec3::new(x + radius * a0.cos(), y + radius * a0.sin(), base);
-            let bottom1 = Vec3::new(x + radius * a1.cos(), y + radius * a1.sin(), base);
-            let top0 = Vec3::new(bottom0.x, bottom0.y, top);
-            let top1 = Vec3::new(bottom1.x, bottom1.y, top);
-            writer.line(bottom0, bottom1, color);
-            writer.line(top0, top1, color);
-            if segment % 3 == 0 {
-                writer.line(bottom0, top0, color);
-            }
-        }
-    }
-
     if simulation.airflow_visible || simulation.rotor_wake_visible {
         render_airflow(simulation, writer);
     }
@@ -663,42 +622,6 @@ fn render_scene(simulation: &Simulation, writer: &mut VertexWriter) {
     }
     if simulation.snow_enabled {
         render_precipitation(simulation, writer, true);
-    }
-
-    let center = simulation.position;
-    let arm_ends = [
-        Vec3::new(ARM_LENGTH, ARM_LENGTH, 0.0),
-        Vec3::new(ARM_LENGTH, -ARM_LENGTH, 0.0),
-        Vec3::new(-ARM_LENGTH, ARM_LENGTH, 0.0),
-        Vec3::new(-ARM_LENGTH, -ARM_LENGTH, 0.0),
-    ];
-    let arm_color = [0.78, 0.85, 0.96, 1.0];
-    for arm in arm_ends {
-        writer.line(center, center + rotate(arm, simulation.attitude), arm_color);
-    }
-
-    for index in 0..4 {
-        let motor_center = center + rotate(arm_ends[index], simulation.attitude);
-        let rotor_color = if simulation.motor_rpm[index] > 100.0 {
-            [0.25, 0.78, 1.0, 1.0]
-        } else {
-            [0.68, 0.75, 0.84, 1.0]
-        };
-        let mut previous = Vec3::new(ROTOR_DIAMETER * 0.5, 0.0, 0.0);
-        for segment in 1..=20 {
-            let angle = core::f32::consts::TAU * segment as f32 / 20.0;
-            let next = Vec3::new(
-                ROTOR_DIAMETER * 0.5 * angle.cos(),
-                ROTOR_DIAMETER * 0.5 * angle.sin(),
-                0.0,
-            );
-            writer.line(
-                motor_center + rotate(previous, simulation.attitude),
-                motor_center + rotate(next, simulation.attitude),
-                rotor_color,
-            );
-            previous = next;
-        }
     }
 
     fn render_airflow(simulation: &Simulation, writer: &mut VertexWriter) {
@@ -847,9 +770,8 @@ fn render_scene(simulation: &Simulation, writer: &mut VertexWriter) {
             *target,
             color,
         );
-        if let Some(next) = WAYPOINTS.get(index + 1) {
-            writer.line(*target, *next, [0.35, 0.48, 0.57, 0.6]);
-        }
+        let next = WAYPOINTS[(index + 1) % WAYPOINTS.len()];
+        writer.line(*target, next, [0.35, 0.48, 0.57, 0.6]);
     }
 }
 
@@ -904,22 +826,22 @@ mod tests {
     }
 
     #[test]
-    fn autonomous_quadcopter_completes_three_waypoint_course() {
+    fn autonomous_quadcopter_loops_through_six_waypoints() {
         let mut simulation = Simulation::new();
-        for _ in 0..120 * 90 {
+        for _ in 0..120 * 180 {
             simulation.tick(FIXED_DT);
-            if simulation.all_waypoints_reached() {
+            if simulation.waypoints_completed > WAYPOINTS.len() as u64 {
                 break;
             }
         }
-        assert!(
-            simulation.all_waypoints_reached(),
-            "course was not completed: waypoint {}, position {:?}, speed {}, battery {}",
+        assert!(simulation.waypoints_completed > WAYPOINTS.len() as u64,
+            "drone did not complete a lap and return to waypoint 1: completed {}, index {}, position {:?}, speed {}, battery {}",
+            simulation.waypoints_completed,
             simulation.waypoint_index,
             simulation.position,
             simulation.velocity.length(),
-            simulation.battery_wh
-        );
+            simulation.battery_wh);
+        assert_eq!(simulation.waypoint_index, 1);
     }
 
     #[test]
@@ -969,7 +891,7 @@ mod tests {
             vertex_count: 0,
         };
         render_scene(&simulation, &mut writer);
-        assert!(writer.vertex_count > 1000);
+        assert!(writer.vertex_count > 500);
         assert!(buffer[..writer.vertex_count * RENDER_FLOATS_PER_VERTEX]
             .iter()
             .all(|value| value.is_finite()));

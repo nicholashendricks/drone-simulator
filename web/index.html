@@ -16,7 +16,7 @@
         <a class="brand" href="./">DRONE <span>SIMULATOR</span></a>
         <div class="scenario-label">
           <span class="live-indicator"></span>
-          HILL COURSE · 3 WAYPOINTS
+          HILL COURSE · 6 WAYPOINTS
         </div>
         <button id="pause-button" class="button button-muted">Pause</button>
       </header>
@@ -83,16 +83,48 @@
               <label><input id="show-airflow" type="checkbox" checked><span>Airflow</span></label>
               <label><input id="show-rotor-wake" type="checkbox" checked><span>Rotor wake</span></label>
             </div>
-            <p class="world-note">Wind affects flight. Weather is visual-only in this prototype.</p>
+            <div class="weather-label">Directional light</div>
+            <div class="weather-toggles">
+              <label><input id="directional-light-enabled" type="checkbox" checked><span>Sunlight enabled</span></label>
+            </div>
+            <label class="range-label" for="directional-light-azimuth">
+              <span>Azimuth</span><strong id="directional-light-azimuth-value">45°</strong>
+            </label>
+            <input id="directional-light-azimuth" type="range" min="0" max="359" step="1" value="45">
+            <label class="range-label" for="directional-light-elevation">
+              <span>Elevation</span><strong id="directional-light-elevation-value">35°</strong>
+            </label>
+            <input id="directional-light-elevation" type="range" min="0" max="90" step="1" value="35">
+            <label class="range-label" for="directional-light-intensity">
+              <span>Intensity</span><strong id="directional-light-intensity-value">1.00×</strong>
+            </label>
+            <input id="directional-light-intensity" type="range" min="0" max="2" step="0.05" value="1">
+            <label class="range-label" for="directional-light-temperature">
+              <span>Color temperature</span><strong id="directional-light-temperature-value">5500 K</strong>
+            </label>
+            <input id="directional-light-temperature" type="range" min="2700" max="9000" step="100" value="5500">
+            <div class="weather-label">Drone spotlight</div>
+            <div class="weather-toggles">
+              <label><input id="drone-spotlight-enabled" type="checkbox" checked><span>Spotlight enabled</span></label>
+            </div>
+            <label class="range-label" for="drone-spotlight-intensity">
+              <span>Intensity</span><strong id="drone-spotlight-intensity-value">3.0×</strong>
+            </label>
+            <input id="drone-spotlight-intensity" type="range" min="0" max="8" step="0.25" value="3">
+            <label class="range-label" for="drone-spotlight-angle">
+              <span>Beam angle</span><strong id="drone-spotlight-angle-value">65°</strong>
+            </label>
+            <input id="drone-spotlight-angle" type="range" min="20" max="100" step="5" value="65">
+            <p class="world-note">Wind affects flight. Weather and light are visual controls. Azimuth 0° points along +X; elevation is above the horizon.</p>
           </section>
 
           <section class="card mission-card">
             <div class="card-title-row">
               <h2>Hill course</h2>
-              <span id="waypoint-progress" class="objective-number">0 / 3</span>
+              <span id="waypoint-progress" class="objective-number">0 / 6</span>
             </div>
             <p class="objective-title">Navigate the waypoint course</p>
-            <p class="objective-detail">Visit and stabilize at all three markers while avoiding the terrain and columns.</p>
+            <p class="objective-detail">Loop through all six markers while avoiding the terrain and columns.</p>
             <div class="target-coordinates">
               <span>X <strong id="target-x">3.0 m</strong></span>
               <span>Y <strong id="target-y">0.0 m</strong></span>

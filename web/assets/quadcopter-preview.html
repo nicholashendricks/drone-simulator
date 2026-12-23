@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Quadcopter GLB Preview</title>
+    <style>
+      :root { color-scheme: dark; font: 14px/1.4 system-ui, sans-serif; }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: #101820; color: #e5edf3; }
+      header { position: fixed; z-index: 1; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; padding: 14px 18px; background: #101820dd; border-bottom: 1px solid #33434f; }
+      header strong { letter-spacing: .08em; }
+      header span { color: #9aabb8; }
+      canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+      #status { position: fixed; bottom: 14px; left: 18px; color: #a9bbc8; }
+      a { color: #7ed8ff; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>QUADCOPTER · GLB PREVIEW</strong>
+      <span>Drag to orbit · Scroll to zoom</span>
+    </header>
+    <canvas id="preview" aria-label="Interactive 3D quadcopter model"></canvas>
+    <div id="status">Loading model…</div>
+    <script type="module">
+      async function startPreview() {
+      const canvas = document.querySelector("#preview");
+      const status = document.querySelector("#status");
+      const gl = canvas.getContext("webgl2", { antialias: true, alpha: false })
+        ?? canvas.getContext("webgl", { antialias: true, alpha: false });
+      if (!gl) throw new Error("This browser does not support WebGL.");
+      const webgl2 = typeof WebGL2RenderingContext !== "undefined" && gl instanceof WebGL2RenderingContext;
+
+      const shader = (type, source) => {
+        const result = gl.createShader(type);
+        gl.shaderSource(result, source);
+        gl.compileShader(result);
+        if (!gl.getShaderParameter(result, gl.COMPILE_STATUS)) {
+          throw new Error(gl.getShaderInfoLog(result));
+        }
+        return result;
+      };
+      const program = gl.createProgram();
+      gl.attachShader(program, shader(gl.VERTEX_SHADER, webgl2 ? `#version 300 es
+        in vec3 position;
+        in vec3 normal;
+        in vec2 uv;
+        uniform mat4 mvp;
+        uniform mat4 model;
+        out vec3 surfaceNormal;
+        out vec2 texCoord;
+        void main() {
+          gl_Position = mvp * vec4(position, 1.0);
+          surfaceNormal = mat3(model) * normal;
+          texCoord = uv;
+        }
+      ` : `
+        attribute vec3 position;
+        attribute vec3 normal;
+        attribute vec2 uv;
+        uniform mat4 mvp;
+        uniform mat4 model;
+        varying vec3 surfaceNormal;
+        varying vec2 texCoord;
+        void main() {
+          gl_Position = mvp * vec4(position, 1.0);
+          surfaceNormal = mat3(model) * normal;
+          texCoord = uv;
+        }
+      `));
+      gl.attachShader(program, shader(gl.FRAGMENT_SHADER, webgl2 ? `#version 300 es
+        precision highp float;
+        uniform sampler2D baseTexture;
+        uniform vec4 baseColor;
+        uniform bool hasTexture;
+        in vec3 surfaceNormal;
+        in vec2 texCoord;
+        out vec4 fragmentColor;
+        void main() {
+          vec4 texel = hasTexture ? texture(baseTexture, texCoord) : vec4(1.0);
+          float diffuse = max(dot(normalize(surfaceNormal), normalize(vec3(0.45, -0.6, 0.8))), 0.0);
+          vec3 linearColor = texel.rgb * baseColor.rgb * (0.3 + diffuse * 0.9);
+          fragmentColor = vec4(pow(linearColor, vec3(0.4545)), texel.a * baseColor.a);
+        }
+      ` : `
+        precision highp float;
+        uniform sampler2D baseTexture;
+        uniform vec4 baseColor;
+        uniform bool hasTexture;
+        varying vec3 surfaceNormal;
+        varying vec2 texCoord;
+        void main() {
+          vec4 texel = hasTexture ? texture2D(baseTexture, texCoord) : vec4(1.0);
+          float diffuse = max(dot(normalize(surfaceNormal), normalize(vec3(0.45, -0.6, 0.8))), 0.0);
+          vec3 linearColor = texel.rgb * baseColor.rgb * (0.3 + diffuse * 0.9);
+          gl_FragColor = vec4(pow(linearColor, vec3(0.4545)), texel.a * baseColor.a);
+        }
+      `));
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+        throw new Error(gl.getProgramInfoLog(program));
+      }
+      gl.useProgram(program);
+      gl.enable(gl.DEPTH_TEST);
+      gl.disable(gl.CULL_FACE);
+
+      const componentInfo = {
+        5121: [Uint8Array, gl.UNSIGNED_BYTE],
+        5123: [Uint16Array, gl.UNSIGNED_SHORT],
+        5125: [Uint32Array, gl.UNSIGNED_INT],
+        5126: [Float32Array, gl.FLOAT],
+      };
+      const componentCount = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
+      const readAccessor = (gltf, binary, index) => {
+        const accessor = gltf.accessors[index];
+        const view = gltf.bufferViews[accessor.bufferView];
+        const [ArrayType] = componentInfo[accessor.componentType];
+        const count = accessor.count * componentCount[accessor.type];
+        return new ArrayType(
+          binary,
+          (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0),
+          count,
+        );
+      };
+      const uploadAttribute = (gltf, binary, index) => {
+        const buffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, readAccessor(gltf, binary, index), gl.STATIC_DRAW);
+        return buffer;
+      };
+
+      const response = await fetch("./quadcopter.glb");
+      if (!response.ok) throw new Error(`GLB request failed: ${response.status}`);
+      const glb = await response.arrayBuffer();
+      const header = new DataView(glb);
+      if (header.getUint32(0, true) !== 0x46546c67 || header.getUint32(4, true) !== 2) {
+        throw new Error("Invalid GLB 2.0 file.");
+      }
+      const jsonLength = header.getUint32(12, true);
+      const gltf = JSON.parse(new TextDecoder().decode(glb.slice(20, 20 + jsonLength)));
+      const binaryStart = 20 + jsonLength + 8;
+      const binary = glb.slice(binaryStart, binaryStart + header.getUint32(binaryStart - 8, true));
+      const textures = await Promise.all(gltf.images.map(async (image) => {
+        const view = gltf.bufferViews[image.bufferView];
+        const imageBytes = binary.slice(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength);
+        const bitmap = await createImageBitmap(new Blob([imageBytes], { type: image.mimeType }));
+        const texture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        return texture;
+      }));
+
+      const meshes = [];
+      const mesh = gltf.meshes[gltf.nodes.find((node) => node.mesh !== undefined).mesh];
+      for (const primitive of mesh.primitives) {
+        const positions = uploadAttribute(gltf, binary, primitive.attributes.POSITION);
+        const normals = uploadAttribute(gltf, binary, primitive.attributes.NORMAL);
+        const uvs = uploadAttribute(gltf, binary, primitive.attributes.TEXCOORD_0);
+        const accessor = gltf.accessors[primitive.indices];
+        const indexBuffer = gl.createBuffer();
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, readAccessor(gltf, binary, primitive.indices), gl.STATIC_DRAW);
+        meshes.push({
+          positions,
+          normals,
+          uvs,
+          indexBuffer,
+          count: accessor.count,
+          indexType: componentInfo[accessor.componentType][1],
+          material: gltf.materials[primitive.material ?? 0],
+        });
+      }
+
+      const uniform = (name) => gl.getUniformLocation(program, name);
+      const mvpLocation = uniform("mvp");
+      const modelLocation = uniform("model");
+      const textureLocation = uniform("baseTexture");
+      const colorLocation = uniform("baseColor");
+      const hasTextureLocation = uniform("hasTexture");
+      let azimuth = -0.75;
+      let elevation = 0.58;
+      let distance = 1.45;
+      let pointer = null;
+      canvas.addEventListener("pointerdown", (event) => {
+        pointer = [event.clientX, event.clientY];
+        canvas.setPointerCapture(event.pointerId);
+      });
+      canvas.addEventListener("pointermove", (event) => {
+        if (!pointer) return;
+        azimuth += (event.clientX - pointer[0]) * 0.008;
+        elevation = Math.max(-0.15, Math.min(1.35, elevation + (event.clientY - pointer[1]) * 0.006));
+        pointer = [event.clientX, event.clientY];
+      });
+      canvas.addEventListener("pointerup", () => { pointer = null; });
+      canvas.addEventListener("pointercancel", () => { pointer = null; });
+      canvas.addEventListener("wheel", (event) => {
+        event.preventDefault();
+        distance = Math.max(0.65, Math.min(3.5, distance + event.deltaY * 0.001));
+      }, { passive: false });
+
+      const normalize = (v) => {
+        const length = Math.hypot(...v);
+        return v.map((value) => value / length);
+      };
+      const cross = (a, b) => [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+      ];
+      const dot = (a, b) => a.reduce((sum, value, i) => sum + value * b[i], 0);
+      const lookAt = (eye) => {
+        const z = normalize(eye);
+        const x = normalize(cross([0, 0, 1], z));
+        const y = cross(z, x);
+        return new Float32Array([
+          x[0], y[0], z[0], 0,
+          x[1], y[1], z[1], 0,
+          x[2], y[2], z[2], 0,
+          -dot(x, eye), -dot(y, eye), -dot(z, eye), 1,
+        ]);
+      };
+      const multiply = (a, b) => {
+        const out = new Float32Array(16);
+        for (let column = 0; column < 4; column += 1) {
+          for (let row = 0; row < 4; row += 1) {
+            out[column * 4 + row] =
+              a[row] * b[column * 4] +
+              a[4 + row] * b[column * 4 + 1] +
+              a[8 + row] * b[column * 4 + 2] +
+              a[12 + row] * b[column * 4 + 3];
+          }
+        }
+        return out;
+      };
+      const rotationX = (angle) => {
+        const c = Math.cos(angle), s = Math.sin(angle);
+        return new Float32Array([1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1]);
+      };
+      const rotationZ = (angle) => {
+        const c = Math.cos(angle), s = Math.sin(angle);
+        return new Float32Array([c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+      };
+      const perspective = (aspect) => {
+        const f = 1 / Math.tan(Math.PI / 8);
+        const near = 0.05, far = 20;
+        return new Float32Array([
+          f / aspect, 0, 0, 0,
+          0, f, 0, 0,
+          0, 0, (far + near) / (near - far), -1,
+          0, 0, (2 * far * near) / (near - far), 0,
+        ]);
+      };
+      const resize = () => {
+        const scale = Math.min(devicePixelRatio || 1, 2);
+        const width = Math.max(1, Math.floor(canvas.clientWidth * scale));
+        const height = Math.max(1, Math.floor(canvas.clientHeight * scale));
+        if (canvas.width !== width || canvas.height !== height) {
+          canvas.width = width;
+          canvas.height = height;
+          gl.viewport(0, 0, width, height);
+        }
+      };
+      const render = () => {
+        resize();
+        gl.clearColor(0.055, 0.085, 0.12, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        const horizontal = Math.cos(elevation) * distance;
+        const eye = [Math.cos(azimuth) * horizontal, Math.sin(azimuth) * horizontal, Math.sin(elevation) * distance];
+        const model = multiply(rotationZ(0.35), rotationX(0.24));
+        const viewProjection = multiply(perspective(canvas.width / canvas.height), lookAt(eye));
+        gl.uniformMatrix4fv(modelLocation, false, model);
+        gl.uniformMatrix4fv(mvpLocation, false, multiply(viewProjection, model));
+        gl.activeTexture(gl.TEXTURE0);
+        gl.uniform1i(textureLocation, 0);
+        for (const item of meshes) {
+          const pbr = item.material.pbrMetallicRoughness ?? {};
+          const textureIndex = pbr.baseColorTexture?.index;
+          const source = textureIndex === undefined ? undefined : gltf.textures[textureIndex].source;
+          gl.uniform4fv(colorLocation, pbr.baseColorFactor ?? [1, 1, 1, 1]);
+          gl.uniform1i(hasTextureLocation, source !== undefined ? 1 : 0);
+          gl.bindTexture(gl.TEXTURE_2D, source === undefined ? null : textures[source]);
+          for (const [buffer, location, size] of [
+            [item.positions, 0, 3],
+            [item.normals, 1, 3],
+            [item.uvs, 2, 2],
+          ]) {
+            gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+            gl.enableVertexAttribArray(location);
+            gl.vertexAttribPointer(location, size, gl.FLOAT, false, 0, 0);
+          }
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, item.indexBuffer);
+          gl.drawElements(gl.TRIANGLES, item.count, item.indexType, 0);
+        }
+        requestAnimationFrame(render);
+      };
+      status.textContent = `Ready · ${meshes.length} textured mesh primitives`;
+      render();
+      }
+      startPreview().catch((error) => {
+        console.error(error);
+        document.querySelector("#status").textContent = `Preview failed: ${error.message}`;
+      });
+    </script>
+  </body>
+</html>
