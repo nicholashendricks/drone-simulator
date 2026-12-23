@@ -5,6 +5,11 @@ drive, or float. Players assemble vehicles from motors, rotors, propellers,
 wheels, treads, structural materials, and buoyant components, then test them
 in air and water environments.
 
+The first playable prototype is a browser PWA: a Rust/WebAssembly quadcopter
+simulation with an in-house WebGPU line renderer and no third-party runtime
+libraries. Prototype component values are generic estimates, not verified
+real-product specifications.
+
 ## Documentation
 
 - [App Design](docs/app-design.md)
@@ -15,10 +20,26 @@ in air and water environments.
 - [Material Guidelines](docs/material-guidelines.md)
 - [Machinery Guidelines](docs/machinery-guidelines.md)
 
+## Run the prototype
+
+Requirements: Rust toolchain and a WebGPU-enabled browser. The web build uses
+the `wasm32-unknown-unknown` Rust target and has no third-party crate
+dependencies.
+
+```sh
+cargo test
+./scripts/build-web.sh
+./scripts/serve-web.sh
+```
+
+Open `http://localhost:8000`. The browser needs WebGPU enabled. Connect a
+gamepad and turn autonomy off for manual flight; keyboard controls are
+available as an alternative. Runs are saved in local browser storage.
+
 ## Development priorities
 
-1. Build a deterministic rigid-body core with SI units.
-2. Add realistic aerodynamic and hydrodynamic force models.
-3. Add modular vehicle construction and assembled physical properties.
-4. Build driving, flight, and flotation demos.
-5. Provide a shared responsive interface for desktop and mobile.
+1. Validate the desktop waypoint-flight vertical slice.
+2. Replace prototype parameters with sourced, product-backed assets.
+3. Build the versioned glTF extension and in-house asset loader.
+4. Expand the physics core and add land and water vehicle types.
+5. Add Android and iOS support after the desktop prototype.

@@ -1,0 +1,10 @@
+{
+  "name": "Drone Simulator",
+  "short_name": "Drone Sim",
+  "description": "Build and simulate autonomous drones.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b1117",
+  "theme_color": "#101820"
+}

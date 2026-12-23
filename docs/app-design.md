@@ -29,9 +29,10 @@ vehicle states, and mission outcomes understandable.
 
 - Deliver an installable, offline-capable browser app (PWA) using browser-
   provided WebGPU.
-- Implement the app, UI, renderer, audio, and simulation in-house. Use Rust
-  compiled to WebAssembly with a small hand-written JavaScript host for
-  browser APIs. Do not use TypeScript or third-party runtime libraries.
+- Implement physics and simulation in Rust compiled to WebAssembly. Build the
+  UI from hand-authored HTML/CSS and the WebGPU renderer and browser host in
+  plain JavaScript. Keep all code in-house; do not use TypeScript or
+  third-party runtime libraries.
 - Use browser and operating-system APIs as hardware/platform interfaces; do
   not write GPU drivers or browser implementations.
 - Build and validate desktop support on Windows and Linux first. Add Android

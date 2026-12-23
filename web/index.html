@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101820">
+    <meta name="description" content="Build and simulate autonomous drones.">
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+    <link rel="manifest" href="./manifest.webmanifest">
+    <link rel="stylesheet" href="./style.css">
+    <title>Drone Simulator</title>
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="./">DRONE <span>SIMULATOR</span></a>
+        <div class="scenario-label">
+          <span class="live-indicator"></span>
+          WAYPOINT FLIGHT TEST
+        </div>
+        <button id="pause-button" class="button button-muted">Pause</button>
+      </header>
+
+      <section class="workspace">
+        <aside class="side-panel">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">ASSEMBLY</p>
+              <h1>Quadcopter</h1>
+            </div>
+            <span class="status-pill">READY</span>
+          </div>
+
+          <div class="prototype-note">
+            Prototype flight model. Component values are generic estimates,
+            not verified product specifications.
+          </div>
+
+          <section class="card">
+            <h2>Parts</h2>
+            <div class="part-row">
+              <span class="part-icon">F</span>
+              <div><strong>X-frame</strong><small>0.36 m arm span</small></div>
+              <span class="part-count">1</span>
+            </div>
+            <div class="part-row">
+              <span class="part-icon">M</span>
+              <div><strong>Electric motor</strong><small>Generic · 8,500 RPM</small></div>
+              <span class="part-count">4</span>
+            </div>
+            <div class="part-row">
+              <span class="part-icon">R</span>
+              <div><strong>Rotor</strong><small>0.127 m diameter</small></div>
+              <span class="part-count">4</span>
+            </div>
+            <div class="part-row">
+              <span class="part-icon">B</span>
+              <div><strong>Battery</strong><small>100 Wh · prototype</small></div>
+              <span class="part-count">1</span>
+            </div>
+          </section>
+
+          <section class="card mission-card">
+            <div class="card-title-row">
+              <h2>Objective</h2>
+              <span class="objective-number">01</span>
+            </div>
+            <p class="objective-title">Navigate to waypoint</p>
+            <p class="objective-detail">Reach the marker and stabilize within 0.45 m.</p>
+            <div class="target-coordinates">
+              <span>X <strong>8.0 m</strong></span>
+              <span>Y <strong>0.0 m</strong></span>
+              <span>Z <strong>2.0 m</strong></span>
+            </div>
+          </section>
+
+          <div class="control-row">
+            <button id="autonomy-button" class="button button-primary">Autonomy: On</button>
+            <button id="reset-button" class="button button-muted">Reset</button>
+          </div>
+          <button id="save-button" class="button button-outline">Save run locally</button>
+          <p id="save-status" class="save-status" aria-live="polite"></p>
+        </aside>
+
+        <section class="simulation-panel" aria-label="Simulation viewport">
+          <canvas id="simulation" aria-label="3D drone simulation"></canvas>
+          <div id="startup-message" class="startup-message">Starting simulation…</div>
+          <div class="viewport-top-left">
+            <span class="viewport-chip">EARTH · CALM AIR</span>
+            <span id="mode-chip" class="viewport-chip">AUTONOMOUS</span>
+          </div>
+          <div class="viewport-bottom-left">
+            <span class="axis-key"><b>X</b> FORWARD</span>
+            <span class="axis-key"><b>Y</b> RIGHT</span>
+            <span class="axis-key"><b>Z</b> UP</span>
+          </div>
+          <div class="viewport-help">Drag to orbit · Scroll to zoom</div>
+        </section>
+
+        <aside class="telemetry-panel">
+          <p class="eyebrow">LIVE TELEMETRY</p>
+          <h2>Flight data</h2>
+
+          <div class="metric-grid">
+            <div class="metric"><span>ALTITUDE</span><strong id="altitude">0.18 <small>m</small></strong></div>
+            <div class="metric"><span>AIRSPEED</span><strong id="airspeed">0.00 <small>m/s</small></strong></div>
+            <div class="metric"><span>BATTERY</span><strong id="battery">100 <small>Wh</small></strong></div>
+            <div class="metric"><span>FLIGHT TIME</span><strong id="flight-time">0:00</strong></div>
+          </div>
+
+          <section class="card motor-card">
+            <h3>Motor RPM</h3>
+            <div class="motor-row"><span>Front left</span><strong id="rpm-0">0</strong></div>
+            <div class="motor-row"><span>Front right</span><strong id="rpm-1">0</strong></div>
+            <div class="motor-row"><span>Rear left</span><strong id="rpm-2">0</strong></div>
+            <div class="motor-row"><span>Rear right</span><strong id="rpm-3">0</strong></div>
+          </section>
+
+          <section class="objective-status">
+            <span id="objective-dot" class="objective-dot"></span>
+            <div><strong id="objective-status">In progress</strong><small id="position-readout">Position 0.00, 0.00, 0.18 m</small></div>
+          </section>
+
+          <p id="input-hint" class="input-hint">Connect a gamepad for manual control. Press G to toggle autonomy.</p>
+        </aside>
+      </section>
+
+      <footer class="footerbar">
+        <span>SIMULATION · 120 Hz FIXED STEP</span>
+        <span id="runtime-status">INITIALIZING</span>
+        <span>LOCAL · OFFLINE READY</span>
+      </footer>
+    </main>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
