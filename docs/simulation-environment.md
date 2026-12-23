@@ -119,6 +119,10 @@ Initial world controls include:
 - **Weather:** set rain and snowfall intensity and fog density. Weather
   affects the visible scene and relevant sensor measurements; precipitation
   may also change exposed ground-surface conditions.
+- **Airflow visualization:** display ambient wind vectors and rotor wake
+  around the vehicle. Visualized airflow must use the same wind setting and
+  rotor operating state as the simulation. A simplified real-time field is
+  acceptable for the prototype and must not be presented as full CFD.
 - **Ground surface:** select available terrain materials by area, including
   concrete and mud. Surface definitions control wheel/tread friction,
   rolling resistance, and soft-ground sink behavior.
@@ -133,6 +137,20 @@ and simulation time in the run record. Resetting a run restores its initial
 world configuration. Fixed-step physics consumes the latest world settings
 without using render-frame timing. Terrain materials and currents may be
 configured per region where the environment supports regions.
+
+## Fluid visualization
+
+The viewport may visualize fluid velocity independently from camera and
+terrain rendering. Air views show configured ambient wind and rotor-induced
+wake around operating rotors. Water views show current and wakes from
+submerged propellers or thrusters. Visualizations must use the active fluid
+settings and vehicle machinery state, include a velocity legend, and
+distinguish simulated or derived flow from an approximate visualization.
+
+The waypoint-course prototype uses a lightweight derived airflow field for
+wind vectors and rotor wake; it is not a full computational-fluid-dynamics
+solver. Water-flow visualization is part of the shared simulation design and
+will be enabled in water environments.
 
 ## Terrain and collisions
 

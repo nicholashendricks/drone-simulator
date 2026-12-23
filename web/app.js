@@ -12,6 +12,15 @@ let paused = false;
 let lastFrame = 0;
 let lastTelemetryUpdate = 0;
 let gamepadToggleWasPressed = false;
+const worldChanges = [];
+const touchFlight = {
+  leftX: 0,
+  leftY: 0,
+  rightX: 0,
+  rightY: 0,
+  leftActive: false,
+  rightActive: false,
+};
 
 async function start() {
   registerServiceWorker();
@@ -47,6 +56,25 @@ function bindControls() {
   $("autonomy-button").addEventListener("click", toggleAutonomy);
   $("reset-button").addEventListener("click", resetSimulation);
   $("save-button").addEventListener("click", saveRun);
+  $("wind-speed").addEventListener("input", applyWind);
+  $("wind-direction").addEventListener("input", applyWind);
+  $("wind-speed").addEventListener("change", recordWindChange);
+  $("wind-direction").addEventListener("change", recordWindChange);
+  for (const id of ["weather-rain", "weather-fog", "weather-snow"]) {
+    $(id).addEventListener("change", () => {
+      applyWeather();
+      recordWeatherChange();
+    });
+  }
+  $("show-airflow").addEventListener("change", applyVisualizations);
+  $("show-rotor-wake").addEventListener("change", applyVisualizations);
+  $("fly-mode-button").addEventListener("click", toggleAutonomy);
+  bindVirtualStick("left", "left-stick-base", "left-stick-knob");
+  bindVirtualStick("right", "right-stick-base", "right-stick-knob");
+  applyWind();
+  applyWeather();
+  applyVisualizations();
+  syncFlightMode();
 
   window.addEventListener("keydown", (event) => {
     keys.add(event.code);
@@ -61,6 +89,75 @@ function bindControls() {
   window.addEventListener("keyup", (event) => keys.delete(event.code));
 }
 
+function recordWorldChange(type, values) {
+  if (!wasm) return;
+  worldChanges.push({
+    timeSeconds: wasm.sim_elapsed_seconds(),
+    type,
+    values,
+  });
+}
+
+function recordWindChange() {
+  recordWorldChange("wind", {
+    speedMetersPerSecond: Number($("wind-speed").value),
+    directionDegrees: Number($("wind-direction").value),
+  });
+}
+
+function recordWeatherChange() {
+  recordWorldChange("weather", {
+    rain: $("weather-rain").checked,
+    fog: $("weather-fog").checked,
+    snow: $("weather-snow").checked,
+  });
+}
+
+function applyWind() {
+  if (!wasm) return;
+  const speed = Number($("wind-speed").value);
+  const direction = Number($("wind-direction").value);
+  wasm.sim_set_wind(speed, direction);
+  $("wind-speed-value").textContent = `${speed.toFixed(1)} m/s`;
+  $("wind-direction-value").textContent = `${direction}°`;
+  updateEnvironmentChip();
+}
+
+function applyWeather() {
+  if (!wasm) return;
+  const rain = $("weather-rain").checked;
+  const fog = $("weather-fog").checked;
+  const snow = $("weather-snow").checked;
+  wasm.sim_set_weather(Number(rain), Number(fog), Number(snow));
+  $("fog-effect").classList.toggle("hidden", !fog);
+  updateEnvironmentChip();
+}
+
+function updateEnvironmentChip() {
+  const speed = Number($("wind-speed").value);
+  const direction = Number($("wind-direction").value);
+  const types = [
+    $("weather-rain").checked && "RAIN",
+    $("weather-fog").checked && "FOG",
+    $("weather-snow").checked && "SNOW",
+  ].filter(Boolean);
+  const conditions = speed > 0
+    ? [`WIND ${speed.toFixed(1)} M/S · ${String(direction).padStart(3, "0")}°`]
+    : [];
+  conditions.push(...types);
+  $("environment-chip").textContent = conditions.length > 0
+    ? conditions.join(" · ")
+    : "EARTH · CALM AIR";
+}
+
+function applyVisualizations() {
+  if (!wasm) return;
+  wasm.sim_set_visualizations(
+    Number($("show-airflow").checked),
+    Number($("show-rotor-wake").checked),
+  );
+}
+
 function togglePause() {
   paused = !paused;
   wasm?.sim_set_paused(Number(paused));
@@ -72,23 +169,126 @@ function toggleAutonomy() {
   if (!wasm) return;
   const enabled = wasm.sim_autonomy_enabled() === 0;
   wasm.sim_set_autonomy_enabled(Number(enabled));
-  $("autonomy-button").textContent = `Autonomy: ${enabled ? "On" : "Off"}`;
-  $("mode-chip").textContent = enabled ? "AUTONOMOUS" : "MANUAL";
-  $("input-hint").textContent = enabled
-    ? "Autopilot enabled. Press G to switch to manual flight."
-    : "Gamepad: left stick roll/pitch · right stick yaw · triggers throttle. Keyboard: WASD, Q/E, R/F.";
+  syncFlightMode();
+  updateFlightHint(enabled);
+}
+
+function syncFlightMode() {
+  if (!wasm) return;
+  const autonomous = wasm.sim_autonomy_enabled() !== 0;
+  $("autonomy-button").textContent = `Autonomy: ${autonomous ? "On" : "Off"}`;
+  $("fly-mode-button").textContent = autonomous ? "Take control" : "Return to autopilot";
+  $("mode-chip").textContent = autonomous ? "AUTONOMOUS" : "ONBOARD CAMERA · MANUAL";
+  $("mobile-sticks").classList.toggle("active", !autonomous);
+  renderer.setFirstPerson(!autonomous);
+  updateFlightHint(autonomous);
+  if (autonomous) resetTouchSticks();
+}
+
+function updateFlightHint(autonomous) {
+  const phoneLayout = window.matchMedia("(max-width: 680px), (pointer: coarse)").matches;
+  $("input-hint").textContent = autonomous
+    ? (phoneLayout
+      ? "Tap Take control to fly manually. Manual flight switches to the onboard camera."
+      : "Autopilot enabled. Press G to take control.")
+    : (phoneLayout
+      ? "Left stick: forward/back and lateral. Right stick: altitude and drone yaw."
+      : "Gamepad: left stick roll/pitch · right stick yaw · triggers throttle. Keyboard: WASD, Q/E, R/F.");
+}
+
+function bindVirtualStick(side, baseId, knobId) {
+  const base = $(baseId);
+  const knob = $(knobId);
+  let pointerId = null;
+  let centerX = 0;
+  let centerY = 0;
+  let radius = 1;
+
+  function update(event) {
+    const dx = event.clientX - centerX;
+    const dy = event.clientY - centerY;
+    const distance = Math.hypot(dx, dy);
+    const limited = distance > radius ? radius / distance : 1;
+    const x = (dx * limited) / radius;
+    const y = (dy * limited) / radius;
+    knob.style.transform = `translate(${x * 29}px, ${y * 29}px)`;
+    if (side === "left") {
+      touchFlight.leftX = x;
+      touchFlight.leftY = y;
+    } else {
+      touchFlight.rightX = x;
+      touchFlight.rightY = y;
+    }
+  }
+
+  base.addEventListener("pointerdown", (event) => {
+    if (wasm?.sim_autonomy_enabled() !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const bounds = base.getBoundingClientRect();
+    centerX = bounds.left + bounds.width / 2;
+    centerY = bounds.top + bounds.height / 2;
+    radius = Math.max(1, bounds.width / 2 - 20);
+    pointerId = event.pointerId;
+    base.setPointerCapture(pointerId);
+    touchFlight[`${side}Active`] = true;
+    update(event);
+  });
+  base.addEventListener("pointermove", (event) => {
+    if (event.pointerId !== pointerId) return;
+    event.preventDefault();
+    event.stopPropagation();
+    update(event);
+  });
+  const release = (event) => {
+    if (event.pointerId !== pointerId) return;
+    event.preventDefault();
+    event.stopPropagation();
+    pointerId = null;
+    touchFlight[`${side}Active`] = false;
+    if (side === "left") {
+      touchFlight.leftX = 0;
+      touchFlight.leftY = 0;
+    } else {
+      touchFlight.rightX = 0;
+      touchFlight.rightY = 0;
+    }
+    knob.style.transform = "translate(0, 0)";
+  };
+  base.addEventListener("pointerup", release);
+  base.addEventListener("pointercancel", release);
+}
+
+function resetTouchSticks() {
+  touchFlight.leftX = 0;
+  touchFlight.leftY = 0;
+  touchFlight.rightX = 0;
+  touchFlight.rightY = 0;
+  touchFlight.leftActive = false;
+  touchFlight.rightActive = false;
+  $("left-stick-knob").style.transform = "translate(0, 0)";
+  $("right-stick-knob").style.transform = "translate(0, 0)";
 }
 
 function resetSimulation() {
   wasm?.sim_reset();
   paused = false;
+  worldChanges.length = 0;
+  $("wind-speed").value = "0";
+  $("wind-direction").value = "0";
+  $("weather-rain").checked = false;
+  $("weather-fog").checked = false;
+  $("weather-snow").checked = false;
+  resetTouchSticks();
   $("pause-button").textContent = "Pause";
-  $("autonomy-button").textContent = "Autonomy: On";
-  $("mode-chip").textContent = "AUTONOMOUS";
   $("objective-status").textContent = "In progress";
   $("objective-dot").classList.remove("complete");
   $("save-status").textContent = "";
   runtimeStatus.textContent = "WEBGPU · WASM READY";
+  applyWind();
+  applyWeather();
+  applyVisualizations();
+  syncFlightMode();
 }
 
 function updateManualControls() {
@@ -102,7 +302,12 @@ function updateManualControls() {
   let pitch = axisFromKeys("KeyW", "KeyS");
   let yaw = axisFromKeys("KeyE", "KeyQ");
   let throttle = 0.55 + axisFromKeys("KeyR", "KeyF") * 0.45;
-  if (gamepad) {
+  if (touchFlight.leftActive || touchFlight.rightActive) {
+    roll = touchFlight.leftX;
+    pitch = -touchFlight.leftY;
+    yaw = touchFlight.rightX;
+    throttle = Math.max(0, Math.min(1, 0.5 - touchFlight.rightY * 0.5));
+  } else if (gamepad) {
     roll = deadzone(gamepad.axes[0] ?? 0);
     pitch = -deadzone(gamepad.axes[1] ?? 0);
     yaw = deadzone(gamepad.axes[2] ?? 0);
@@ -133,6 +338,10 @@ function frame(now) {
     wasm.memory,
     wasm.sim_render_buffer_ptr(),
     vertexCount,
+    {
+      position: [wasm.sim_position_x(), wasm.sim_position_y(), wasm.sim_position_z()],
+      attitude: [wasm.sim_attitude_x(), wasm.sim_attitude_y(), wasm.sim_attitude_z()],
+    },
   );
 
   if (now - lastTelemetryUpdate >= 100) {
@@ -154,22 +363,42 @@ function updateTelemetry() {
   $("battery").innerHTML = `${battery.toFixed(1)} <small>Wh</small>`;
   $("flight-time").textContent = `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
   $("position-readout").textContent = `Position ${x.toFixed(2)}, ${y.toFixed(2)}, ${z.toFixed(2)} m`;
+  const waypointIndex = wasm.sim_waypoint_index();
+  const waypointCount = wasm.sim_waypoint_count();
+  $("waypoint-progress").textContent = `${waypointIndex} / ${waypointCount}`;
+  $("target-x").textContent = `${wasm.sim_waypoint_x().toFixed(1)} m`;
+  $("target-y").textContent = `${wasm.sim_waypoint_y().toFixed(1)} m`;
+  $("target-z").textContent = `${wasm.sim_waypoint_z().toFixed(1)} m`;
   for (let index = 0; index < 4; index += 1) {
     $(`rpm-${index}`).textContent = Math.round(wasm.sim_motor_rpm(index)).toLocaleString();
   }
   if (wasm.sim_waypoint_reached() !== 0) {
-    $("objective-status").textContent = "Waypoint reached";
+    $("objective-status").textContent = "Course complete";
     $("objective-dot").classList.add("complete");
+  } else {
+    $("objective-status").textContent = `Waypoint ${waypointIndex + 1} in progress`;
+    $("objective-dot").classList.remove("complete");
   }
 }
 
 function saveRun() {
   const result = {
     savedAt: new Date().toISOString(),
-    waypointReached: wasm.sim_waypoint_reached() !== 0,
+    waypointCount: wasm.sim_waypoint_count(),
+    waypointsCompleted: wasm.sim_waypoint_index(),
     elapsedSeconds: wasm.sim_elapsed_seconds(),
     position: [wasm.sim_position_x(), wasm.sim_position_y(), wasm.sim_position_z()],
     batteryWh: wasm.sim_battery_wh(),
+    wind: {
+      speedMetersPerSecond: Number($("wind-speed").value),
+      directionDegrees: Number($("wind-direction").value),
+    },
+    weather: {
+      rain: $("weather-rain").checked,
+      fog: $("weather-fog").checked,
+      snow: $("weather-snow").checked,
+    },
+    worldChanges: [...worldChanges],
   };
   try {
     const runs = JSON.parse(localStorage.getItem("drone-simulator-runs") ?? "[]");

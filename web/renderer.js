@@ -39,8 +39,13 @@ export class DroneRenderer {
     this.format = null;
     this.cameraAzimuth = -0.85;
     this.cameraElevation = 0.48;
-    this.cameraDistance = 16;
+    this.cameraDistance = 21;
     this.drag = null;
+    this.firstPerson = false;
+  }
+
+  setFirstPerson(enabled) {
+    this.firstPerson = enabled;
   }
 
   async initialize() {
@@ -61,7 +66,7 @@ export class DroneRenderer {
     });
 
     this.vertexBuffer = this.device.createBuffer({
-      size: 2048 * 2 * 7 * Float32Array.BYTES_PER_ELEMENT,
+      size: 8192 * 7 * Float32Array.BYTES_PER_ELEMENT,
       usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
     });
     this.uniformBuffer = this.device.createBuffer({
@@ -143,7 +148,7 @@ export class DroneRenderer {
     });
   }
 
-  render(memory, pointer, vertexCount) {
+  render(memory, pointer, vertexCount, cameraPose) {
     if (!this.device || vertexCount === 0) return;
     this.resize();
     const vertices = new Float32Array(memory.buffer, pointer, vertexCount * 7);
@@ -156,6 +161,7 @@ export class DroneRenderer {
         this.cameraAzimuth,
         this.cameraElevation,
         this.cameraDistance,
+        this.firstPerson ? cameraPose : null,
       ),
     );
 
@@ -183,8 +189,28 @@ export class DroneRenderer {
   }
 }
 
-function makeViewProjection(aspect, azimuth, elevation, distance) {
-  const target = [4, 0, 1];
+function makeViewProjection(aspect, azimuth, elevation, distance, cameraPose) {
+  if (cameraPose) {
+    const forward = rotateVector([1, 0, 0], cameraPose.attitude);
+    const up = rotateVector([0, 0, 1], cameraPose.attitude);
+    const offset = rotateVector([0.18, 0, 0.04], cameraPose.attitude);
+    const eye = [
+      cameraPose.position[0] + offset[0],
+      cameraPose.position[1] + offset[1],
+      cameraPose.position[2] + offset[2],
+    ];
+    const target = [
+      eye[0] + forward[0] * 20,
+      eye[1] + forward[1] * 20,
+      eye[2] + forward[2] * 20,
+    ];
+    return multiply(
+      perspective(Math.PI / 3, aspect, 0.035, 120),
+      lookAt(eye, target, up),
+    );
+  }
+
+  const target = [5, 0.5, 1.2];
   const horizontal = Math.cos(elevation) * distance;
   const eye = [
     target[0] + Math.cos(azimuth) * horizontal,
@@ -194,6 +220,27 @@ function makeViewProjection(aspect, azimuth, elevation, distance) {
   const view = lookAt(eye, target, [0, 0, 1]);
   const projection = perspective(Math.PI / 3, aspect, 0.1, 100);
   return multiply(projection, view);
+}
+
+function rotateVector(vector, attitude) {
+  const [sinX, cosX] = [Math.sin(attitude[0]), Math.cos(attitude[0])];
+  const [sinY, cosY] = [Math.sin(attitude[1]), Math.cos(attitude[1])];
+  const [sinZ, cosZ] = [Math.sin(attitude[2]), Math.cos(attitude[2])];
+  const xRotated = [
+    vector[0],
+    vector[1] * cosX - vector[2] * sinX,
+    vector[1] * sinX + vector[2] * cosX,
+  ];
+  const yRotated = [
+    xRotated[0] * cosY + xRotated[2] * sinY,
+    xRotated[1],
+    -xRotated[0] * sinY + xRotated[2] * cosY,
+  ];
+  return [
+    yRotated[0] * cosZ - yRotated[1] * sinZ,
+    yRotated[0] * sinZ + yRotated[1] * cosZ,
+    yRotated[2],
+  ];
 }
 
 function lookAt(eye, target, up) {

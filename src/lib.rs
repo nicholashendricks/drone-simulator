@@ -10,8 +10,18 @@ const MAX_RPM: f32 = 8500.0;
 const ARM_LENGTH: f32 = 0.18;
 const VEHICLE_MASS: f32 = 1.2;
 const BATTERY_CAPACITY_WH: f32 = 100.0;
-const MAX_RENDER_VERTICES: usize = 2048;
+const MAX_RENDER_VERTICES: usize = 8192;
 const RENDER_FLOATS_PER_VERTEX: usize = 7;
+const WAYPOINTS: [Vec3; 3] = [
+    Vec3::new(3.0, 0.0, 2.0),
+    Vec3::new(7.2, 3.2, 2.5),
+    Vec3::new(11.5, 0.0, 2.1),
+];
+const COLUMNS: [(f32, f32, f32, f32); 3] = [
+    (4.8, -1.6, 0.35, 2.8),
+    (8.8, 1.6, 0.35, 3.1),
+    (11.0, -2.5, 0.4, 2.2),
+];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Vec3 {
@@ -104,25 +114,31 @@ struct Simulation {
     velocity: Vec3,
     attitude: Vec3,
     angular_velocity: Vec3,
-    waypoint: Vec3,
+    waypoint_index: usize,
     motor_rpm: [f32; 4],
     controls: Controls,
+    wind_speed: f32,
+    wind_direction_degrees: f32,
+    rain_enabled: bool,
+    fog_enabled: bool,
+    snow_enabled: bool,
+    airflow_visible: bool,
+    rotor_wake_visible: bool,
     battery_wh: f32,
     accumulator: f32,
     elapsed_seconds: f32,
     autonomy_enabled: bool,
     paused: bool,
-    waypoint_reached: bool,
 }
 
 impl Simulation {
     const fn new() -> Self {
         Self {
-            position: Vec3::new(0.0, 0.0, 0.18),
+            position: Vec3::new(0.0, 0.0, 0.23),
             velocity: Vec3::ZERO,
             attitude: Vec3::ZERO,
             angular_velocity: Vec3::ZERO,
-            waypoint: Vec3::new(8.0, 0.0, 2.0),
+            waypoint_index: 0,
             motor_rpm: [0.0; 4],
             controls: Controls {
                 roll: 0.0,
@@ -130,13 +146,36 @@ impl Simulation {
                 yaw: 0.0,
                 throttle: 0.0,
             },
+            wind_speed: 0.0,
+            wind_direction_degrees: 0.0,
+            rain_enabled: false,
+            fog_enabled: false,
+            snow_enabled: false,
+            airflow_visible: true,
+            rotor_wake_visible: true,
             battery_wh: BATTERY_CAPACITY_WH,
             accumulator: 0.0,
             elapsed_seconds: 0.0,
             autonomy_enabled: true,
             paused: false,
-            waypoint_reached: false,
         }
+    }
+
+    fn waypoint(&self) -> Vec3 {
+        WAYPOINTS[self.waypoint_index.min(WAYPOINTS.len() - 1)]
+    }
+
+    fn all_waypoints_reached(&self) -> bool {
+        self.waypoint_index >= WAYPOINTS.len()
+    }
+
+    fn wind_velocity(&self) -> Vec3 {
+        let direction = self.wind_direction_degrees.to_radians();
+        Vec3::new(
+            self.wind_speed * direction.cos(),
+            self.wind_speed * direction.sin(),
+            0.0,
+        )
     }
 
     fn tick(&mut self, frame_seconds: f32) {
@@ -192,7 +231,7 @@ impl Simulation {
 
         for index in 0..4 {
             let (side, fore, spin) = motor_mix[index];
-            let command = (collective + roll * side - pitch * fore + yaw * spin).clamp(0.0, 1.0);
+            let command = (collective + roll * side - pitch * fore - yaw * spin).clamp(0.0, 1.0);
             let target_rpm = command * MAX_RPM;
             let response = (dt / 0.12).clamp(0.0, 1.0);
             self.motor_rpm[index] += (target_rpm - self.motor_rpm[index]) * response;
@@ -211,7 +250,9 @@ impl Simulation {
             }
         }
 
-        let drag = self.velocity * (-0.5 * AIR_DENSITY * 0.09 * self.velocity.length());
+        let relative_air_velocity = self.velocity - self.wind_velocity();
+        let drag =
+            relative_air_velocity * (-0.5 * AIR_DENSITY * 0.09 * relative_air_velocity.length());
         total_force += drag;
 
         let linear_acceleration = total_force * (1.0 / VEHICLE_MASS);
@@ -227,8 +268,9 @@ impl Simulation {
         self.angular_velocity += angular_acceleration * dt;
         self.attitude += self.angular_velocity * dt;
 
-        if self.position.z < 0.18 {
-            self.position.z = 0.18;
+        let ground_height = terrain_height(self.position.x, self.position.y) + 0.18;
+        if self.position.z < ground_height {
+            self.position.z = ground_height;
             if self.velocity.z < 0.0 {
                 self.velocity.z = 0.0;
             }
@@ -236,12 +278,41 @@ impl Simulation {
             self.velocity.y *= (1.0 - 4.0 * dt).max(0.0);
         }
 
+        self.resolve_column_collisions();
         self.battery_wh =
             (self.battery_wh - power_watts * dt / 3600.0).clamp(0.0, BATTERY_CAPACITY_WH);
         self.elapsed_seconds += dt;
 
-        if (self.position - self.waypoint).length() < 0.45 && self.velocity.length() < 0.55 {
-            self.waypoint_reached = true;
+        if !self.all_waypoints_reached()
+            && (self.position - self.waypoint()).length() < 0.45
+            && self.velocity.length() < 0.55
+        {
+            self.waypoint_index += 1;
+        }
+    }
+
+    fn resolve_column_collisions(&mut self) {
+        for (x, y, radius, height) in COLUMNS {
+            let ground = terrain_height(x, y);
+            if self.position.z < ground + height && self.position.z + 0.18 > ground {
+                let offset = Vec3::new(self.position.x - x, self.position.y - y, 0.0);
+                let minimum_distance = radius + 0.18;
+                let distance = offset.length();
+                if distance < minimum_distance {
+                    let normal = if distance > 0.0001 {
+                        offset * (1.0 / distance)
+                    } else {
+                        Vec3::new(1.0, 0.0, 0.0)
+                    };
+                    self.position.x = x + normal.x * minimum_distance;
+                    self.position.y = y + normal.y * minimum_distance;
+                    let inward_speed = self.velocity.x * normal.x + self.velocity.y * normal.y;
+                    if inward_speed < 0.0 {
+                        self.velocity.x -= normal.x * inward_speed * 1.3;
+                        self.velocity.y -= normal.y * inward_speed * 1.3;
+                    }
+                }
+            }
         }
     }
 
@@ -250,13 +321,18 @@ impl Simulation {
             return (0.0, 0.0, 0.0, 0.0);
         }
 
-        let error = self.waypoint - self.position;
+        let error = self.waypoint() - self.position;
         let acceleration_x = (error.x * 0.8 - self.velocity.x * 1.1).clamp(-3.0, 3.0);
         let acceleration_y = (error.y * 0.8 - self.velocity.y * 1.1).clamp(-3.0, 3.0);
         let acceleration_z = (error.z * 2.2 - self.velocity.z * 1.5).clamp(-5.0, 4.0);
 
-        let target_pitch = (acceleration_x / GRAVITY).atan().clamp(-0.35, 0.35);
-        let target_roll = (-acceleration_y / GRAVITY).atan().clamp(-0.35, 0.35);
+        let (sin_yaw, cos_yaw) = self.attitude.z.sin_cos();
+        let target_pitch = ((acceleration_x * cos_yaw + acceleration_y * sin_yaw) / GRAVITY)
+            .atan()
+            .clamp(-0.35, 0.35);
+        let target_roll = ((acceleration_x * sin_yaw - acceleration_y * cos_yaw) / GRAVITY)
+            .atan()
+            .clamp(-0.35, 0.35);
         let roll = ((target_roll - self.attitude.x) * 1.8 - self.angular_velocity.x * 0.75)
             .clamp(-0.055, 0.055);
         let pitch = ((target_pitch - self.attitude.y) * 1.8 - self.angular_velocity.y * 0.75)
@@ -277,6 +353,15 @@ fn rotor_thrust(revolutions_per_second: f32, diameter: f32, thrust_coefficient: 
 
 fn maximum_rotor_thrust() -> f32 {
     rotor_thrust(MAX_RPM / 60.0, ROTOR_DIAMETER, ROTOR_CT)
+}
+
+fn terrain_height(x: f32, y: f32) -> f32 {
+    let hill = |center_x: f32, center_y: f32, height: f32, width: f32| {
+        let dx = x - center_x;
+        let dy = y - center_y;
+        height * (-(dx * dx + dy * dy) / width).exp()
+    };
+    hill(1.8, 3.5, 1.5, 4.5) + hill(5.8, -2.8, 1.2, 5.0) + hill(10.0, 3.7, 1.7, 3.5)
 }
 
 fn rotate(vector: Vec3, attitude: Vec3) -> Vec3 {
@@ -345,10 +430,35 @@ pub extern "C" fn sim_set_controls(roll: f32, pitch: f32, yaw: f32, throttle: f3
 }
 
 #[no_mangle]
-pub extern "C" fn sim_set_waypoint(x: f32, y: f32, z: f32) {
+pub extern "C" fn sim_set_wind(speed: f32, direction_degrees: f32) {
     with_simulation(|simulation| {
-        simulation.waypoint = Vec3::new(x, y, z);
-        simulation.waypoint_reached = false;
+        simulation.wind_speed = if speed.is_finite() {
+            speed.clamp(0.0, 20.0)
+        } else {
+            0.0
+        };
+        simulation.wind_direction_degrees = if direction_degrees.is_finite() {
+            direction_degrees.rem_euclid(360.0)
+        } else {
+            0.0
+        };
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn sim_set_weather(rain: u32, fog: u32, snow: u32) {
+    with_simulation(|simulation| {
+        simulation.rain_enabled = rain != 0;
+        simulation.fog_enabled = fog != 0;
+        simulation.snow_enabled = snow != 0;
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn sim_set_visualizations(airflow: u32, rotor_wake: u32) {
+    with_simulation(|simulation| {
+        simulation.airflow_visible = airflow != 0;
+        simulation.rotor_wake_visible = rotor_wake != 0;
     });
 }
 
@@ -365,6 +475,21 @@ pub extern "C" fn sim_position_y() -> f32 {
 #[no_mangle]
 pub extern "C" fn sim_position_z() -> f32 {
     with_simulation(|simulation| simulation.position.z)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_attitude_x() -> f32 {
+    with_simulation(|simulation| simulation.attitude.x)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_attitude_y() -> f32 {
+    with_simulation(|simulation| simulation.attitude.y)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_attitude_z() -> f32 {
+    with_simulation(|simulation| simulation.attitude.z)
 }
 
 #[no_mangle]
@@ -399,8 +524,33 @@ pub extern "C" fn sim_autonomy_enabled() -> u32 {
 }
 
 #[no_mangle]
+pub extern "C" fn sim_waypoint_index() -> u32 {
+    with_simulation(|simulation| simulation.waypoint_index.min(WAYPOINTS.len()) as u32)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_waypoint_count() -> u32 {
+    WAYPOINTS.len() as u32
+}
+
+#[no_mangle]
+pub extern "C" fn sim_waypoint_x() -> f32 {
+    with_simulation(|simulation| simulation.waypoint().x)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_waypoint_y() -> f32 {
+    with_simulation(|simulation| simulation.waypoint().y)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_waypoint_z() -> f32 {
+    with_simulation(|simulation| simulation.waypoint().z)
+}
+
+#[no_mangle]
 pub extern "C" fn sim_waypoint_reached() -> u32 {
-    with_simulation(|simulation| u32::from(simulation.waypoint_reached))
+    with_simulation(|simulation| u32::from(simulation.all_waypoints_reached()))
 }
 
 #[no_mangle]
@@ -449,32 +599,71 @@ impl VertexWriter {
 }
 
 fn render_scene(simulation: &Simulation, writer: &mut VertexWriter) {
-    let grid_color = [0.19, 0.24, 0.31, 1.0];
+    let grid_color = [0.23, 0.32, 0.29, 1.0];
     for x in -5..=15 {
-        writer.line(
-            Vec3::new(x as f32, -10.0, 0.0),
-            Vec3::new(x as f32, 10.0, 0.0),
-            grid_color,
-        );
+        for y in -8..8 {
+            writer.line(
+                Vec3::new(
+                    x as f32,
+                    y as f32,
+                    terrain_height(x as f32, y as f32) + 0.015,
+                ),
+                Vec3::new(
+                    x as f32,
+                    (y + 1) as f32,
+                    terrain_height(x as f32, (y + 1) as f32) + 0.015,
+                ),
+                grid_color,
+            );
+        }
     }
-    for y in -10..=10 {
-        writer.line(
-            Vec3::new(-5.0, y as f32, 0.0),
-            Vec3::new(15.0, y as f32, 0.0),
-            grid_color,
-        );
+    for y in -8..=8 {
+        for x in -5..15 {
+            writer.line(
+                Vec3::new(
+                    x as f32,
+                    y as f32,
+                    terrain_height(x as f32, y as f32) + 0.015,
+                ),
+                Vec3::new(
+                    (x + 1) as f32,
+                    y as f32,
+                    terrain_height((x + 1) as f32, y as f32) + 0.015,
+                ),
+                grid_color,
+            );
+        }
     }
 
-    writer.line(
-        Vec3::new(-5.0, 0.0, 0.015),
-        Vec3::new(15.0, 0.0, 0.015),
-        [0.85, 0.25, 0.2, 1.0],
-    );
-    writer.line(
-        Vec3::new(0.0, -10.0, 0.015),
-        Vec3::new(0.0, 10.0, 0.015),
-        [0.25, 0.7, 0.35, 1.0],
-    );
+    for (x, y, radius, height) in COLUMNS {
+        let base = terrain_height(x, y);
+        let top = base + height;
+        let color = [0.9, 0.42, 0.22, 1.0];
+        let segments = 12;
+        for segment in 0..segments {
+            let a0 = core::f32::consts::TAU * segment as f32 / segments as f32;
+            let a1 = core::f32::consts::TAU * (segment + 1) as f32 / segments as f32;
+            let bottom0 = Vec3::new(x + radius * a0.cos(), y + radius * a0.sin(), base);
+            let bottom1 = Vec3::new(x + radius * a1.cos(), y + radius * a1.sin(), base);
+            let top0 = Vec3::new(bottom0.x, bottom0.y, top);
+            let top1 = Vec3::new(bottom1.x, bottom1.y, top);
+            writer.line(bottom0, bottom1, color);
+            writer.line(top0, top1, color);
+            if segment % 3 == 0 {
+                writer.line(bottom0, top0, color);
+            }
+        }
+    }
+
+    if simulation.airflow_visible || simulation.rotor_wake_visible {
+        render_airflow(simulation, writer);
+    }
+    if simulation.rain_enabled {
+        render_precipitation(simulation, writer, false);
+    }
+    if simulation.snow_enabled {
+        render_precipitation(simulation, writer, true);
+    }
 
     let center = simulation.position;
     let arm_ends = [
@@ -512,23 +701,156 @@ fn render_scene(simulation: &Simulation, writer: &mut VertexWriter) {
         }
     }
 
-    let target = simulation.waypoint;
-    let target_color = if simulation.waypoint_reached {
-        [0.25, 0.95, 0.55, 1.0]
-    } else {
-        [1.0, 0.72, 0.18, 1.0]
-    };
-    writer.line(
-        target + Vec3::new(-0.45, 0.0, 0.0),
-        target + Vec3::new(0.45, 0.0, 0.0),
-        target_color,
-    );
-    writer.line(
-        target + Vec3::new(0.0, -0.45, 0.0),
-        target + Vec3::new(0.0, 0.45, 0.0),
-        target_color,
-    );
-    writer.line(Vec3::new(target.x, target.y, 0.0), target, target_color);
+    fn render_airflow(simulation: &Simulation, writer: &mut VertexWriter) {
+        let wind = simulation.wind_velocity();
+        if simulation.airflow_visible && wind.length() > 0.05 {
+            let color = [0.27, 0.72, 0.86, 0.65];
+            for x in -3i32..=3 {
+                for y in -3i32..=3 {
+                    let origin = simulation.position
+                        + Vec3::new(x as f32, y as f32, 0.65 + (x.abs() % 2) as f32 * 0.45);
+                    let flow = airflow_at(simulation, origin);
+                    let end = origin + flow * 0.16;
+                    writer.line(origin, end, color);
+                    draw_arrow_head(writer, origin, end, color);
+                }
+            }
+        }
+
+        if !simulation.rotor_wake_visible {
+            return;
+        }
+
+        let arm_ends = [
+            Vec3::new(ARM_LENGTH, ARM_LENGTH, 0.0),
+            Vec3::new(ARM_LENGTH, -ARM_LENGTH, 0.0),
+            Vec3::new(-ARM_LENGTH, ARM_LENGTH, 0.0),
+            Vec3::new(-ARM_LENGTH, -ARM_LENGTH, 0.0),
+        ];
+        for (index, arm) in arm_ends.into_iter().enumerate() {
+            if simulation.motor_rpm[index] < 100.0 {
+                continue;
+            }
+            let rotor = simulation.position + rotate(arm, simulation.attitude);
+            let color = [0.2, 0.82, 1.0, 0.9];
+            for stream in 0..6 {
+                let phase =
+                    core::f32::consts::TAU * stream as f32 / 6.0 + simulation.elapsed_seconds * 1.7;
+                let mut previous = rotor + Vec3::new(0.045 * phase.cos(), 0.045 * phase.sin(), 0.0);
+                for step in 1..=12 {
+                    let depth = step as f32 * 0.16;
+                    let angle = phase + depth * 1.6;
+                    let radius = 0.045 + depth * 0.12;
+                    let next = Vec3::new(
+                        rotor.x + radius * angle.cos() + wind.x * depth * 0.05,
+                        rotor.y + radius * angle.sin() + wind.y * depth * 0.05,
+                        rotor.z - depth,
+                    );
+                    writer.line(previous, next, color);
+                    previous = next;
+                }
+            }
+        }
+    }
+
+    fn airflow_at(simulation: &Simulation, point: Vec3) -> Vec3 {
+        let mut flow = simulation.wind_velocity();
+        if !simulation.rotor_wake_visible {
+            return flow;
+        }
+
+        let arm_ends = [
+            Vec3::new(ARM_LENGTH, ARM_LENGTH, 0.0),
+            Vec3::new(ARM_LENGTH, -ARM_LENGTH, 0.0),
+            Vec3::new(-ARM_LENGTH, ARM_LENGTH, 0.0),
+            Vec3::new(-ARM_LENGTH, -ARM_LENGTH, 0.0),
+        ];
+        let disk_area = core::f32::consts::PI * (ROTOR_DIAMETER * 0.5).powi(2);
+        for (index, arm) in arm_ends.into_iter().enumerate() {
+            let rotor = simulation.position + rotate(arm, simulation.attitude);
+            let down = rotor.z - point.z;
+            if !(0.0..4.0).contains(&down) {
+                continue;
+            }
+            let dx = point.x - rotor.x;
+            let dy = point.y - rotor.y;
+            let spread = 0.12 + down * 0.18;
+            let attenuation =
+                (-(dx * dx + dy * dy) / (2.0 * spread * spread)).exp() * (-down * 0.16).exp();
+            let revolutions_per_second = simulation.motor_rpm[index] / 60.0;
+            let thrust = rotor_thrust(revolutions_per_second, ROTOR_DIAMETER, ROTOR_CT);
+            let induced_velocity = (thrust / (2.0 * AIR_DENSITY * disk_area)).sqrt();
+            flow.z -= 2.0 * induced_velocity * attenuation;
+        }
+        flow
+    }
+
+    fn draw_arrow_head(writer: &mut VertexWriter, start: Vec3, end: Vec3, color: [f32; 4]) {
+        let direction = Vec3::new(end.x - start.x, end.y - start.y, 0.0).normalized();
+        if direction.length() < 0.001 {
+            return;
+        }
+        let side = Vec3::new(-direction.y, direction.x, 0.0);
+        writer.line(end, end - direction * 0.06 + side * 0.035, color);
+        writer.line(end, end - direction * 0.06 - side * 0.035, color);
+    }
+
+    fn render_precipitation(simulation: &Simulation, writer: &mut VertexWriter, snow: bool) {
+        let count = if snow { 100 } else { 160 };
+        let fall_speed = if snow { 1.3 } else { 8.0 };
+        let wind = simulation.wind_velocity();
+        let color = if snow {
+            [0.85, 0.93, 1.0, 0.85]
+        } else {
+            [0.45, 0.72, 0.9, 0.68]
+        };
+        for index in 0..count {
+            let seed = index as f32;
+            let unit_x = (seed * 127.1).sin().abs().fract();
+            let unit_y = (seed * 311.7 + 9.2).sin().abs().fract();
+            let phase =
+                (seed * 0.618 + simulation.elapsed_seconds * fall_speed / 8.0).rem_euclid(1.0);
+            let x = simulation.position.x - 6.0 + unit_x * 12.0 + wind.x * phase * 0.4;
+            let y = simulation.position.y - 5.0 + unit_y * 10.0 + wind.y * phase * 0.4;
+            let z = terrain_height(x, y) + 0.5 + (1.0 - phase) * 6.0;
+            let drift = if snow { 0.035 } else { 0.012 };
+            let start = Vec3::new(x, y, z);
+            let end = Vec3::new(
+                x + wind.x * drift,
+                y + wind.y * drift,
+                z - if snow { 0.045 } else { 0.22 },
+            );
+            writer.line(start, end, color);
+        }
+    }
+
+    for (index, target) in WAYPOINTS.iter().enumerate() {
+        let color = if index < simulation.waypoint_index {
+            [0.25, 0.95, 0.55, 1.0]
+        } else if index == simulation.waypoint_index {
+            [1.0, 0.72, 0.18, 1.0]
+        } else {
+            [0.43, 0.58, 0.69, 1.0]
+        };
+        writer.line(
+            *target + Vec3::new(-0.45, 0.0, 0.0),
+            *target + Vec3::new(0.45, 0.0, 0.0),
+            color,
+        );
+        writer.line(
+            *target + Vec3::new(0.0, -0.45, 0.0),
+            *target + Vec3::new(0.0, 0.45, 0.0),
+            color,
+        );
+        writer.line(
+            Vec3::new(target.x, target.y, terrain_height(target.x, target.y)),
+            *target,
+            color,
+        );
+        if let Some(next) = WAYPOINTS.get(index + 1) {
+            writer.line(*target, *next, [0.35, 0.48, 0.57, 0.6]);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -554,12 +876,15 @@ mod tests {
         let mut simulation = Simulation::new();
         for _ in 0..120 * 45 {
             simulation.tick(FIXED_DT);
-            if simulation.waypoint_reached {
+            if simulation.waypoint_index > 0 {
                 break;
             }
         }
-        assert!(simulation.waypoint_reached, "drone did not reach waypoint");
-        assert!((simulation.position - simulation.waypoint).length() < 0.45);
+        assert!(
+            simulation.waypoint_index > 0,
+            "drone did not reach first waypoint"
+        );
+        assert!((simulation.position - WAYPOINTS[0]).length() < 0.45);
     }
 
     #[test]
@@ -567,7 +892,7 @@ mod tests {
         let mut simulation = Simulation::new();
         simulation.paused = true;
         simulation.tick(1.0);
-        assert_eq!(simulation.position, Vec3::new(0.0, 0.0, 0.18));
+        assert_eq!(simulation.position, Vec3::new(0.0, 0.0, 0.23));
         assert_eq!(simulation.elapsed_seconds, 0.0);
     }
 
@@ -576,5 +901,110 @@ mod tests {
         let half_speed = rotor_thrust(MAX_RPM / 120.0, ROTOR_DIAMETER, ROTOR_CT);
         let full_speed = maximum_rotor_thrust();
         assert!(full_speed > half_speed * 3.9);
+    }
+
+    #[test]
+    fn autonomous_quadcopter_completes_three_waypoint_course() {
+        let mut simulation = Simulation::new();
+        for _ in 0..120 * 90 {
+            simulation.tick(FIXED_DT);
+            if simulation.all_waypoints_reached() {
+                break;
+            }
+        }
+        assert!(
+            simulation.all_waypoints_reached(),
+            "course was not completed: waypoint {}, position {:?}, speed {}, battery {}",
+            simulation.waypoint_index,
+            simulation.position,
+            simulation.velocity.length(),
+            simulation.battery_wh
+        );
+    }
+
+    #[test]
+    fn wind_changes_relative_air_drag() {
+        let mut calm = Simulation::new();
+        let mut windy = Simulation::new();
+        calm.position.z = 5.0;
+        windy.position.z = 5.0;
+        windy.wind_speed = 8.0;
+        windy.wind_direction_degrees = 0.0;
+        calm.motor_rpm.fill(MAX_RPM);
+        windy.motor_rpm.fill(MAX_RPM);
+        calm.autonomy_enabled = false;
+        windy.autonomy_enabled = false;
+        calm.controls.throttle = 0.5;
+        windy.controls.throttle = 0.5;
+        for _ in 0..120 {
+            calm.step(FIXED_DT);
+            windy.step(FIXED_DT);
+        }
+        assert!(windy.velocity.x > calm.velocity.x);
+    }
+
+    #[test]
+    fn drone_is_kept_above_hills_and_out_of_columns() {
+        let mut simulation = Simulation::new();
+        simulation.position = Vec3::new(1.8, 3.5, 0.2);
+        simulation.velocity = Vec3::new(0.0, 0.0, -1.0);
+        simulation.step(FIXED_DT);
+        assert!(simulation.position.z >= terrain_height(1.8, 3.5) + 0.18);
+
+        let (x, y, radius, height) = COLUMNS[0];
+        simulation.position = Vec3::new(x, y, terrain_height(x, y) + height / 2.0);
+        simulation.resolve_column_collisions();
+        let distance =
+            Vec3::new(simulation.position.x - x, simulation.position.y - y, 0.0).length();
+        assert!(distance >= radius + 0.18 - 0.0001);
+    }
+
+    #[test]
+    fn rotor_wake_draws_finite_flow_vertices() {
+        let mut simulation = Simulation::new();
+        simulation.motor_rpm = [MAX_RPM; 4];
+        let mut buffer = [0.0; MAX_RENDER_VERTICES * RENDER_FLOATS_PER_VERTEX];
+        let mut writer = VertexWriter {
+            buffer: buffer.as_mut_ptr(),
+            vertex_count: 0,
+        };
+        render_scene(&simulation, &mut writer);
+        assert!(writer.vertex_count > 1000);
+        assert!(buffer[..writer.vertex_count * RENDER_FLOATS_PER_VERTEX]
+            .iter()
+            .all(|value| value.is_finite()));
+    }
+
+    #[test]
+    fn rain_and_snow_add_animated_scene_particles() {
+        let mut clear = Simulation::new();
+        let clear_vertices = rendered_vertex_count(&clear);
+        clear.rain_enabled = true;
+        clear.snow_enabled = true;
+        clear.elapsed_seconds = 1.25;
+        let weather_vertices = rendered_vertex_count(&clear);
+        assert!(weather_vertices >= clear_vertices + 260);
+    }
+
+    #[test]
+    fn rotor_wake_can_be_visualized_without_ambient_flow_vectors() {
+        let mut simulation = Simulation::new();
+        simulation.motor_rpm = [MAX_RPM; 4];
+        simulation.airflow_visible = false;
+        simulation.rotor_wake_visible = true;
+        let wake_vertices = rendered_vertex_count(&simulation);
+        simulation.rotor_wake_visible = false;
+        let no_flow_vertices = rendered_vertex_count(&simulation);
+        assert!(wake_vertices > no_flow_vertices);
+    }
+
+    fn rendered_vertex_count(simulation: &Simulation) -> usize {
+        let mut buffer = [0.0; MAX_RENDER_VERTICES * RENDER_FLOATS_PER_VERTEX];
+        let mut writer = VertexWriter {
+            buffer: buffer.as_mut_ptr(),
+            vertex_count: 0,
+        };
+        render_scene(simulation, &mut writer);
+        writer.vertex_count
     }
 }

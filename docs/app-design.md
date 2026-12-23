@@ -93,6 +93,8 @@ or failed.
 Repeatable test levels isolate vehicle capabilities. Initial test fixtures
 include:
 
+- **Hill waypoint course:** three ordered waypoints on uneven hilly terrain
+  with column obstacles and adjustable wind and weather.
 - **Wind tunnel:** controlled air speed and direction for measuring drag,
   stability, and lift.
 - **Lift test:** measure payload capacity, hover margin, and energy use.
@@ -118,6 +120,11 @@ materials change traction, and weather or water murkiness reduces relevant
 sensor visibility. World changes are time-stamped in run records; resetting
 a run restores its initial settings. Mission rules may lock a setting but
 must show that it is locked.
+
+The 3D viewport can show wind vectors and rotor wake so users can inspect
+airflow around a drone. Rain and snow have visible particle effects, and fog
+has a visibility overlay. The initial prototype visualizes a simplified
+airflow field; it is not a full computational-fluid-dynamics solver.
 
 ### Free-build sandbox
 
@@ -244,6 +251,10 @@ sandbox experience. The interface adapts input and layout to each device:
 - Desktop prioritizes gamepad controls, with keyboard and mouse alternatives
   for camera, construction, menus, and simulation controls.
 - Phones use touch-friendly part placement, camera gestures, and controls.
+- Manual phone flight uses two virtual sticks: the left controls forward/back
+  and lateral movement; the right controls altitude and drone yaw. Manual
+  flight switches to the drone's forward-mounted camera view; an orbit view
+  is available for observing autonomous runs.
 - Telemetry and result views must remain legible on narrow screens.
 - Simulation controls include pause, resume, restart, camera selection, and
   available manual intervention.
@@ -277,7 +288,10 @@ used.
 
 - Run on Windows and Linux desktop browsers.
 - Build a quadcopter from compatible components.
-- Configure a built-in autonomous behavior to navigate to a waypoint.
+- Navigate a three-waypoint hill course with column obstacles.
+- Adjust wind speed/direction and toggle rain, fog, snow, airflow, and rotor
+  wake visualizations during the run.
+- Use phone flight mode with two touch sticks and an onboard forward view.
 - Run the simulation, pause it, inspect telemetry, and intervene.
 - Use a repeatable scenario and save the design and run locally.
 
@@ -323,6 +337,10 @@ used.
 - Users can adjust rain, fog, snow, ground material, water murkiness, and
   water current during a run; applicable physics or sensor effects are
   reflected and recorded.
+- The initial air course shows hilly ground, columns, three sequential
+  waypoints, configurable wind/weather, and airflow/rotor-wake visualization.
+- On phones, manual flight provides touch sticks and switches to the
+  simulated onboard forward camera view.
 - The full core workflow is available offline on Windows, Linux, Android, and
   iOS, with device-appropriate controls and layouts.
 - Rendering quality changes do not silently alter physics results.

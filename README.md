@@ -7,8 +7,10 @@ in air and water environments.
 
 The first playable prototype is a browser PWA: a Rust/WebAssembly quadcopter
 simulation with an in-house WebGPU line renderer and no third-party runtime
-libraries. Prototype component values are generic estimates, not verified
-real-product specifications.
+libraries. The prototype includes a hilly three-waypoint course, wind and
+weather controls, rain/snow effects, and visualized wind and rotor wake.
+Prototype component values are generic estimates, not verified real-product
+specifications.
 
 ## Documentation
 
@@ -35,7 +37,9 @@ cargo test
 
 Open `http://localhost:8000`. The browser needs WebGPU enabled. Connect a
 gamepad and turn autonomy off for manual flight; keyboard controls are
-available as an alternative. Runs are saved in local browser storage.
+available as an alternative. On phones, select **Take control** and use the
+two on-screen sticks; manual flight uses the onboard forward camera. Runs are
+saved in local browser storage.
 
 ## Development priorities
 

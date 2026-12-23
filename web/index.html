@@ -16,7 +16,7 @@
         <a class="brand" href="./">DRONE <span>SIMULATOR</span></a>
         <div class="scenario-label">
           <span class="live-indicator"></span>
-          WAYPOINT FLIGHT TEST
+          HILL COURSE · 3 WAYPOINTS
         </div>
         <button id="pause-button" class="button button-muted">Pause</button>
       </header>
@@ -60,17 +60,43 @@
             </div>
           </section>
 
+          <section class="card world-card">
+            <div class="card-title-row">
+              <h2>World settings</h2>
+              <span class="objective-number">LIVE</span>
+            </div>
+            <label class="range-label" for="wind-speed">
+              <span>Wind speed</span><strong id="wind-speed-value">0.0 m/s</strong>
+            </label>
+            <input id="wind-speed" type="range" min="0" max="10" step="0.5" value="0">
+            <label class="range-label" for="wind-direction">
+              <span>Wind direction</span><strong id="wind-direction-value">0°</strong>
+            </label>
+            <input id="wind-direction" type="range" min="0" max="359" step="1" value="0">
+            <div class="weather-label">Weather</div>
+            <div class="weather-toggles">
+              <label><input id="weather-rain" type="checkbox"><span>Rain</span></label>
+              <label><input id="weather-fog" type="checkbox"><span>Fog</span></label>
+              <label><input id="weather-snow" type="checkbox"><span>Snow</span></label>
+            </div>
+            <div class="weather-toggles visualization-toggles">
+              <label><input id="show-airflow" type="checkbox" checked><span>Airflow</span></label>
+              <label><input id="show-rotor-wake" type="checkbox" checked><span>Rotor wake</span></label>
+            </div>
+            <p class="world-note">Wind affects flight. Weather is visual-only in this prototype.</p>
+          </section>
+
           <section class="card mission-card">
             <div class="card-title-row">
-              <h2>Objective</h2>
-              <span class="objective-number">01</span>
+              <h2>Hill course</h2>
+              <span id="waypoint-progress" class="objective-number">0 / 3</span>
             </div>
-            <p class="objective-title">Navigate to waypoint</p>
-            <p class="objective-detail">Reach the marker and stabilize within 0.45 m.</p>
+            <p class="objective-title">Navigate the waypoint course</p>
+            <p class="objective-detail">Visit and stabilize at all three markers while avoiding the terrain and columns.</p>
             <div class="target-coordinates">
-              <span>X <strong>8.0 m</strong></span>
-              <span>Y <strong>0.0 m</strong></span>
-              <span>Z <strong>2.0 m</strong></span>
+              <span>X <strong id="target-x">3.0 m</strong></span>
+              <span>Y <strong id="target-y">0.0 m</strong></span>
+              <span>Z <strong id="target-z">2.0 m</strong></span>
             </div>
           </section>
 
@@ -84,10 +110,32 @@
 
         <section class="simulation-panel" aria-label="Simulation viewport">
           <canvas id="simulation" aria-label="3D drone simulation"></canvas>
+          <div class="weather-overlay" aria-hidden="true">
+            <div id="fog-effect" class="weather-effect fog hidden"></div>
+          </div>
           <div id="startup-message" class="startup-message">Starting simulation…</div>
           <div class="viewport-top-left">
-            <span class="viewport-chip">EARTH · CALM AIR</span>
+            <span id="environment-chip" class="viewport-chip">EARTH · CALM AIR</span>
             <span id="mode-chip" class="viewport-chip">AUTONOMOUS</span>
+          </div>
+          <div class="mobile-flight-ui">
+            <button id="fly-mode-button" class="button button-primary">Take control</button>
+            <div id="mobile-sticks" class="mobile-sticks">
+              <div class="stick-control">
+                <span class="stick-title">LEFT STICK</span>
+                <div id="left-stick-base" class="stick-base" aria-label="Left stick: forward, backward, and lateral movement">
+                  <div id="left-stick-knob" class="stick-knob"></div>
+                </div>
+                <small>FORWARD · LATERAL</small>
+              </div>
+              <div class="stick-control">
+                <span class="stick-title">RIGHT STICK</span>
+                <div id="right-stick-base" class="stick-base" aria-label="Right stick: altitude and yaw">
+                  <div id="right-stick-knob" class="stick-knob"></div>
+                </div>
+                <small>ALTITUDE · YAW</small>
+              </div>
+            </div>
           </div>
           <div class="viewport-bottom-left">
             <span class="axis-key"><b>X</b> FORWARD</span>
@@ -121,7 +169,7 @@
             <div><strong id="objective-status">In progress</strong><small id="position-readout">Position 0.00, 0.00, 0.18 m</small></div>
           </section>
 
-          <p id="input-hint" class="input-hint">Connect a gamepad for manual control. Press G to toggle autonomy.</p>
+          <p id="input-hint" class="input-hint">Phone: tap Take control for touch flight. Press G to toggle autonomy on desktop.</p>
         </aside>
       </section>
 
