@@ -110,10 +110,14 @@ so runs can be compared after design changes.
 Every world provides an environment panel for available conditions and
 sensor interference. Users can change supported settings during a run, with
 changes applied by the next physics update. Initial controls include a
-GNSS/GPS-blocking toggle and wind enable, speed, and direction. Wind affects
-both vehicle forces and air-relative sensor outputs. World changes are
-time-stamped in run records; resetting a run restores its initial settings.
-Mission rules may lock a setting but must show that it is locked.
+GNSS/GPS-blocking toggle; wind speed and direction; rain, fog, and snow;
+ground material selection, including concrete and mud; water murkiness; and
+water-current speed and direction. Conditions affect physics and sensors as
+appropriate: wind and currents alter fluid-relative forces, surface
+materials change traction, and weather or water murkiness reduces relevant
+sensor visibility. World changes are time-stamped in run records; resetting
+a run restores its initial settings. Mission rules may lock a setting but
+must show that it is locked.
 
 ### Free-build sandbox
 
@@ -226,11 +230,11 @@ realistic drag, lift, thrust, buoyancy, wheel friction, and component limits.
 Refer to [Simulation Environment](simulation-environment.md) and the
 vehicle-specific specifications for physics requirements.
 
-Environments define terrain, fluid, gravity, wind, current, sensor
-interference, obstacles, targets, and test fixtures. Missions and tests
-reference named environments and scenario parameters rather than embedding
-rules in the user interface. Rendering quality may adapt to device
-capability, but should not silently change physics behavior.
+Environments define terrain materials, weather, fluid visibility and flow,
+gravity, wind, sensor interference, obstacles, targets, and test fixtures.
+Missions and tests reference named environments and scenario parameters
+rather than embedding rules in the user interface. Rendering quality may
+adapt to device capability, but should not silently change physics behavior.
 
 ## Cross-platform experience
 
@@ -316,6 +320,9 @@ used.
 - Users can adjust wind speed and direction and toggle GPS blocking during a
   run; the changes affect physics or sensor outputs and appear in the run
   record.
+- Users can adjust rain, fog, snow, ground material, water murkiness, and
+  water current during a run; applicable physics or sensor effects are
+  reflected and recorded.
 - The full core workflow is available offline on Windows, Linux, Android, and
   iOS, with device-appropriate controls and layouts.
 - Rendering quality changes do not silently alter physics results.

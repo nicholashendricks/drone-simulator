@@ -38,7 +38,8 @@ The wheel-ground contact force is resolved as:
 
 Use a capped friction circle for combined longitudinal and lateral force.
 Terrain and tire surfaces provide independent coefficients. The model must
-support dry, wet, icy, loose-soil, gravel, and mud presets.
+support concrete, dry and wet pavement, icy surfaces, loose soil, gravel,
+and mud presets.
 
 When wheel torque exceeds available traction, wheel spin or lock must occur
 without instantly saturating the entire vehicle velocity. Track wheel RPM,
@@ -65,8 +66,10 @@ mechanical contact solution.
 ## Terrain interaction
 
 Support wheel or tread contact with uneven terrain, stairs, rocks, ramps,
-soft surfaces, puddles, and shallow water. Soft terrain may modify grip,
-rolling resistance, and sink depth.
+soft surfaces, puddles, and shallow water. Concrete provides a firm surface
+with low sink depth and material-specific traction. Mud is a deformable soft
+surface whose wetness and sink depth affect grip and rolling resistance.
+Surface type and condition are world settings and may change during a run.
 
 ## Required measurements
 

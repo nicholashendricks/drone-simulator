@@ -116,11 +116,23 @@ Initial world controls include:
 - **Sensor interference:** enable supported environmental interference
   effects, such as magnetic disturbance or radar/acoustic clutter, when the
   selected world defines them.
+- **Weather:** set rain and snowfall intensity and fog density. Weather
+  affects the visible scene and relevant sensor measurements; precipitation
+  may also change exposed ground-surface conditions.
+- **Ground surface:** select available terrain materials by area, including
+  concrete and mud. Surface definitions control wheel/tread friction,
+  rolling resistance, and soft-ground sink behavior.
+- **Water visibility:** adjust murkiness/turbidity. It affects underwater
+  visibility and optical sensors, not water density.
+- **Water current:** enable or disable flow and set its speed and direction.
+  Current is a local fluid velocity that affects hydrodynamic forces and
+  water-relative sensor readings.
 
 World changes are scenario events. Record the setting, old and new values,
 and simulation time in the run record. Resetting a run restores its initial
 world configuration. Fixed-step physics consumes the latest world settings
-without using render-frame timing.
+without using render-frame timing. Terrain materials and currents may be
+configured per region where the environment supports regions.
 
 ## Terrain and collisions
 
@@ -131,6 +143,8 @@ Support:
 - Ground, water, and air classification.
 - Continuous or swept collision checks for high-speed propellers and vehicles.
 - Wheel, tread, skid, and landing-gear contact materials.
+- Terrain surface presets and per-surface friction/rolling-resistance
+  properties.
 - Separate coefficients of static and rolling friction.
 - Torque limits and slip for propulsion devices.
 

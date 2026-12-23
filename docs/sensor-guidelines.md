@@ -112,12 +112,14 @@ the debug channel.
 ## Environmental interactions
 
 Every sensor is affected only by the phenomena relevant to its modality.
-Examples include occlusion and lighting for cameras, surface reflectivity
-for IR and LiDAR, clutter for radar, acoustic interference for sonar and
-ultrasonic, magnetic interference for compasses, and sky visibility for
-GNSS. The world options panel can toggle GNSS/GPS blocking. A blocked
-receiver reports loss or degradation through its normal validity and fix
-quality fields; it must not silently return ground-truth position.
+Examples include rain, fog, and snow reducing camera visibility; surface
+reflectivity for IR and LiDAR; clutter for radar; acoustic interference for
+sonar and ultrasonic; magnetic interference for compasses; and sky
+visibility for GNSS. Underwater murkiness attenuates optical visibility and
+can limit camera range. Currents affect water-relative measurements. The
+world options panel can toggle GNSS/GPS blocking. A blocked receiver reports
+loss or degradation through its normal validity and fix quality fields; it
+must not silently return ground-truth position.
 
 Camera observations use scene geometry, materials, lighting, and exposure.
 Thermal observations use simulated surface temperatures and emissivity.
