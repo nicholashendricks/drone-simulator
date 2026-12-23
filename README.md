@@ -7,6 +7,7 @@ in air and water environments.
 
 ## Documentation
 
+- [App Design](docs/app-design.md)
 - [Simulation Environment](docs/simulation-environment.md)
 - [Flying Drone](docs/vehicle-flying.md)
 - [Driving Drone](docs/vehicle-driving.md)
