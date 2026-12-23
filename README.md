@@ -39,7 +39,8 @@ Open `http://localhost:8000`. The browser needs WebGPU enabled. Connect a
 gamepad and turn autonomy off for manual flight; keyboard controls are
 available as an alternative. On phones, select **Take control** and use the
 two on-screen sticks; manual flight uses the onboard forward camera. Runs are
-saved in local browser storage.
+saved in local browser storage. When online, the installed app refreshes its
+files and applies updates automatically; cached files are used offline.
 
 ## Development priorities
 

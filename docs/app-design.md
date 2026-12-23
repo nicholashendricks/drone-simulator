@@ -263,6 +263,10 @@ The PWA must support full offline use after its initial download, including
 building and simulation with the built-in catalog and scenarios. Saved
 designs and run records remain in local browser storage. Visual detail may
 adapt to device capability, but it must not silently change physics behavior.
+When online, app assets refresh from the network and update the offline cache.
+An installed app automatically activates service-worker updates and reloads
+open app windows to the new version; offline launches use the most recently
+cached shell and assets.
 
 ## High-level system boundaries
 

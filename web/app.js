@@ -45,9 +45,19 @@ async function start() {
 
 function registerServiceWorker() {
   if (!("serviceWorker" in navigator)) return;
-  navigator.serviceWorker.register("./sw.js").catch((error) => {
-    console.error("Offline support could not be registered:", error);
-    runtimeStatus.textContent = "OFFLINE CACHE UNAVAILABLE";
+  const alreadyControlled = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" })
+    .then((registration) => {
+      registration.update().catch((error) => {
+        console.warn("Could not check for app updates:", error);
+      });
+    })
+    .catch((error) => {
+      console.error("Offline support could not be registered:", error);
+      runtimeStatus.textContent = "OFFLINE CACHE UNAVAILABLE";
+    });
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (alreadyControlled) window.location.reload();
   });
 }
 
