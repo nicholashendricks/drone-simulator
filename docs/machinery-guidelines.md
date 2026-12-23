@@ -4,7 +4,24 @@
 
 Machinery components convert stored energy into force and motion. Every
 machinery part should expose a common interface and domain-specific physics
-parameters.
+parameters. Components should be represented as reusable, versioned assets
+that can be referenced by a complete drone design.
+
+## Product-backed component data
+
+A component asset may describe a specific real-world product or a generic
+simulated component. Product-backed assets identify the manufacturer and
+model and include source URLs for published specifications. Store dimensions,
+mass, torque, RPM, voltage, power, and capacity in SI units. Mark values as
+manufacturer-published, measured, or estimated so estimated values are not
+mistaken for verified specifications. Missing values must remain explicit
+rather than being invented.
+
+Component manifests reference reusable meshes and record their source,
+scale, orientation, and usage rights. If a product mesh is unavailable or
+restricted, use a clearly labeled approximate mesh without changing or
+misrepresenting the product specifications. Generic components must remain
+distinguishable from entries for exact products.
 
 ## Common component properties
 

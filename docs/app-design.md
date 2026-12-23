@@ -111,6 +111,38 @@ center of mass, power requirements, and basic capability warnings. Physics
 properties and construction rules follow the existing material, machinery,
 and vehicle specifications.
 
+## Drone and component assets
+
+Drones and reusable components are first-class assets, stored as editable,
+versioned data manifests. A complete drone asset describes its assembly and
+references its component assets; component assets describe parts such as
+motors, engines, rotors, batteries, wheels, and propellers. Manifests link to
+reusable mesh files rather than embedding geometry, and include transforms,
+attachment points, and physical configuration needed to assemble and simulate
+the asset.
+
+Catalog entries may represent either a specific real-world product or a
+generic simulated component. A product-backed entry must identify its
+manufacturer and model and retain source URLs for its specifications. Store
+physical values in SI units, including dimensions, mass, and relevant
+mechanical values such as torque, RPM, voltage, power, and capacity. Record
+the source and whether each value is manufacturer-published, measured, or
+estimated; do not present missing or estimated data as verified product
+specifications. Keep generic entries clearly distinguishable from exact
+product entries.
+
+Mesh references must include the asset location and enough metadata to load
+the mesh at the correct scale and orientation. Track mesh source and usage
+rights. If an exact product mesh is unavailable or cannot be used, a clearly
+labeled approximate mesh may represent the product while preserving its
+verified specifications. Unclear mesh licensing is not a basis for including
+the mesh.
+
+Manifests must be validated for required fields, units, references, and
+compatible attachment interfaces. Asset versions are immutable once used in
+a saved design or run; updates create a new version so simulation results
+remain reproducible.
+
 ## Autonomy and control
 
 The first release uses built-in configurable behaviors, not a code editor or
@@ -178,6 +210,8 @@ must identify the selected fidelity mode so results are not misleading.
 
 - **Construction:** part catalog, assembly editing, compatibility checks,
   saved vehicle designs, and derived assembly properties.
+- **Asset catalog:** versioned drone and component manifests, product
+  provenance, mesh references, and validation.
 - **Simulation:** deterministic physics, environment interaction, vehicle
   machinery, and telemetry.
 - **Autonomy:** configurable behaviors that consume scenario objectives and
@@ -216,6 +250,8 @@ simulation settings, and fidelity mode used.
 
 - A user can build or select a drone, save its design, and load it into a
   mission, test, or sandbox.
+- Drone and component assets use versioned editable manifests with reusable
+  mesh references and traceable real-product specifications where available.
 - A mission can run an autonomous behavior to complete or fail a set of
   objectives and explain the outcome.
 - A user can pause a run, inspect relevant telemetry, resume, or intervene.
