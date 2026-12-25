@@ -326,6 +326,59 @@ def generate_level():
     )
 
 
+def generate_wind_tunnel():
+    builder = GltfBuilder("wind-tunnel")
+    frame_material = builder.add_material(
+        "Wind tunnel structural frame",
+        [0.72, 0.79, 0.84, 1],
+        png_data_uri(32, 32, concrete_pixel),
+        metallic=0.55,
+        roughness=0.48,
+    )
+    accent_material = builder.add_material(
+        "Airflow direction markings",
+        [0.12, 0.72, 0.86, 1],
+        png_data_uri(16, 16, lambda x, y: (35 + (x + y) % 4 * 4, 156 + (x + y) % 4 * 4, 184 + (x + y) % 4 * 4)),
+        metallic=0.18,
+        roughness=0.5,
+    )
+    floor_material = builder.add_material(
+        "Wind tunnel floor",
+        [0.72, 0.75, 0.76, 1],
+        png_data_uri(32, 32, concrete_pixel),
+        metallic=0.05,
+        roughness=0.92,
+    )
+    builder.add_box((0, 0, -0.12), (10.4, 3.8, 0.24), floor_material)
+
+    for y in (-1.62, 1.62):
+        builder.add_box((0, y, 0.12), (9.6, 0.14, 0.18), frame_material)
+        builder.add_box((0, y, 3.25), (9.6, 0.12, 0.12), frame_material)
+
+    for x in (-4.65, -2.35, 0.0, 2.35, 4.65):
+        for y in (-1.62, 1.62):
+            builder.add_box((x, y, 1.68), (0.12, 0.12, 3.2), frame_material)
+        for z in (0.12, 3.25):
+            builder.add_box((x, 0, z), (0.12, 3.36, 0.12), frame_material)
+
+    for x in (-4.45, 4.45):
+        builder.add_box((x, 0, 0.02), (0.3, 2.9, 0.025), accent_material)
+    for index in range(9):
+        x = -3.9 + index * 0.975
+        builder.add_box((x, 0, 0.012), (0.45, 0.09, 0.018), accent_material)
+
+    builder.finish(
+        [{"mesh": 0, "name": "Open-frame wind tunnel and test section"}],
+        extras={
+            "assetType": "test-level",
+            "scenario": "wind-tunnel",
+            "testSectionDimensionsMeters": [9.3, 3.24, 3.2],
+            "flowAxis": "X",
+            "prototypeGeometry": True,
+        },
+    )
+
+
 def generate_drone():
     builder = GltfBuilder("quadcopter")
     frame_material = builder.add_material(
@@ -408,5 +461,6 @@ def generate_drone():
 if __name__ == "__main__":
     ASSET_DIR.mkdir(parents=True, exist_ok=True)
     generate_level()
+    generate_wind_tunnel()
     generate_drone()
-    print("Generated web/assets/hill-course.gltf and web/assets/quadcopter.gltf")
+    print("Generated bundled hill-course, wind-tunnel, and quadcopter glTF assets")

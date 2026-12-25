@@ -162,12 +162,15 @@ export class DroneRenderer {
     this.format = null;
     this.skyPipeline = null;
     this.meshes = [];
+    this.activeScenario = "hill-course";
     this.sampler = null;
     this.droneCameraLocal = identityMat4();
     this.cameraAzimuth = -0.85;
     this.cameraElevation = 0.48;
     this.cameraDistance = 21;
     this.drag = null;
+    this.activePointers = new Map();
+    this.pinchDistance = null;
     this.firstPerson = false;
     this.setDirectionalLight({
       enabled: true,
@@ -177,10 +180,27 @@ export class DroneRenderer {
       temperature: 5500,
     });
     this.setDroneSpotlight({ enabled: true, intensity: 3, beamAngle: 65 });
+    this.bindCameraControls();
   }
 
   setFirstPerson(enabled) {
     this.firstPerson = enabled;
+  }
+
+  setScenario(scenario) {
+    this.activeScenario = scenario === "wind-tunnel" ? "wind-tunnel" : "hill-course";
+    this.resetCamera();
+  }
+
+  zoomBy(factor) {
+    if (!Number.isFinite(factor) || factor <= 0) return;
+    this.cameraDistance = Math.max(3.5, Math.min(45, this.cameraDistance * factor));
+  }
+
+  resetCamera() {
+    this.cameraAzimuth = -0.85;
+    this.cameraElevation = 0.48;
+    this.cameraDistance = this.activeScenario === "wind-tunnel" ? 12 : 21;
   }
 
   setDirectionalLight({ enabled, azimuth, elevation, intensity, temperature }) {
@@ -311,7 +331,6 @@ export class DroneRenderer {
       entries: [{ binding: 0, resource: { buffer: this.uniformBuffer } }],
     });
 
-    this.bindCameraControls();
     this.resize();
   }
 
@@ -459,10 +478,27 @@ export class DroneRenderer {
 
   bindCameraControls() {
     this.canvas.addEventListener("pointerdown", (event) => {
-      this.drag = { x: event.clientX, y: event.clientY, id: event.pointerId };
+      if (this.firstPerson) return;
+      this.activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       this.canvas.setPointerCapture(event.pointerId);
+      if (this.activePointers.size === 1) {
+        this.drag = { x: event.clientX, y: event.clientY, id: event.pointerId };
+      } else if (this.activePointers.size === 2) {
+        this.drag = null;
+        this.pinchDistance = this.getPinchDistance();
+      }
     });
     this.canvas.addEventListener("pointermove", (event) => {
+      const pointer = this.activePointers.get(event.pointerId);
+      if (!pointer) return;
+      pointer.x = event.clientX;
+      pointer.y = event.clientY;
+      if (this.activePointers.size === 2) {
+        const distance = this.getPinchDistance();
+        if (this.pinchDistance && distance > 0) this.zoomBy(this.pinchDistance / distance);
+        this.pinchDistance = distance;
+        return;
+      }
       if (!this.drag || this.drag.id !== event.pointerId) return;
       this.cameraAzimuth -= (event.clientX - this.drag.x) * 0.008;
       this.cameraElevation = Math.max(
@@ -472,12 +508,29 @@ export class DroneRenderer {
       this.drag.x = event.clientX;
       this.drag.y = event.clientY;
     });
-    this.canvas.addEventListener("pointerup", () => { this.drag = null; });
-    this.canvas.addEventListener("pointercancel", () => { this.drag = null; });
-    this.canvas.addEventListener("wheel", (event) => {
+    const finishPointer = (event) => {
+      this.activePointers.delete(event.pointerId);
+      this.drag = null;
+      this.pinchDistance = null;
+    };
+    this.canvas.addEventListener("pointerup", finishPointer);
+    this.canvas.addEventListener("pointercancel", finishPointer);
+    this.canvas.addEventListener("lostpointercapture", finishPointer);
+    this.canvas.parentElement.addEventListener("wheel", (event) => {
+      if (this.firstPerson) return;
       event.preventDefault();
-      this.cameraDistance = Math.max(7, Math.min(32, this.cameraDistance + event.deltaY * 0.012));
+      const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE
+        ? 16
+        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+          ? this.canvas.clientHeight
+          : 1;
+      this.zoomBy(Math.exp(event.deltaY * unit * 0.0012));
     }, { passive: false });
+  }
+
+  getPinchDistance() {
+    const [first, second] = this.activePointers.values();
+    return first && second ? Math.hypot(first.x - second.x, first.y - second.y) : 0;
   }
 
   resize() {
@@ -508,6 +561,7 @@ export class DroneRenderer {
       this.cameraDistance,
       this.firstPerson ? cameraPose : null,
       this.droneCameraLocal,
+      this.activeScenario === "wind-tunnel" ? [0, 0, 1.55] : [5, 0.5, 1.2],
     );
     const encoder = this.device.createCommandEncoder();
     const droneModel = cameraPose
@@ -542,6 +596,8 @@ export class DroneRenderer {
     });
     for (const mesh of this.meshes) {
       if (this.firstPerson && mesh.role === "drone") continue;
+      if (mesh.role === "world" && this.activeScenario !== "hill-course") continue;
+      if (mesh.role === "wind-tunnel" && this.activeScenario !== "wind-tunnel") continue;
       const model = mesh.role === "drone" && cameraPose
         ? droneModelMatrix(cameraPose.position, cameraPose.attitude)
         : identityMat4();
@@ -590,7 +646,7 @@ export class DroneRenderer {
   }
 }
 
-function makeViewProjection(aspect, azimuth, elevation, distance, cameraPose, cameraLocal) {
+function makeViewProjection(aspect, azimuth, elevation, distance, cameraPose, cameraLocal, orbitTarget) {
   if (cameraPose) {
     const cameraWorld = multiplyMat4(
       droneModelMatrix(cameraPose.position, cameraPose.attitude),
@@ -610,7 +666,7 @@ function makeViewProjection(aspect, azimuth, elevation, distance, cameraPose, ca
     );
   }
 
-  const target = [5, 0.5, 1.2];
+  const target = orbitTarget;
   const horizontal = Math.cos(elevation) * distance;
   const eye = [
     target[0] + Math.cos(azimuth) * horizontal,

@@ -13,8 +13,10 @@ procedurally clouded sky, lit hilly ground, concrete obstacles, and
 wind/rotor-wake visualization. The autonomous course loops through six
 waypoints. World settings include adjustable directional sunlight and weather
 plus a drone-mounted adjustable spotlight; resetting a flight preserves these
-settings and the wind. Prototype component values are generic estimates, not
-verified real-product specifications.
+settings and the wind. A second bundled level is a wind tunnel with a
+stationary, wind-balanced drone and simulated airflow. Its rendering modes
+include particle traces, 3D pressure volume, and 3D velocity vectors. Prototype
+component values are generic estimates, not verified real-product specifications.
 
 ## Documentation
 

@@ -40,8 +40,10 @@ async function start() {
     await renderer.initialize();
     await Promise.all([
       renderer.loadGltf("./assets/hill-course.gltf", "world"),
+      renderer.loadGltf("./assets/wind-tunnel.gltf", "wind-tunnel"),
       renderer.loadGltf("./assets/quadcopter.gltf", "drone"),
     ]);
+    renderer.setScenario($("level-select").value);
     startupMessage.classList.add("hidden");
     runtimeStatus.textContent = "WEBGPU · GLTF ASSETS READY";
   } catch (error) {
@@ -71,9 +73,13 @@ function registerServiceWorker() {
 }
 
 function bindControls() {
+  $("level-select").addEventListener("change", selectLevel);
   $("pause-button").addEventListener("click", togglePause);
   $("autonomy-button").addEventListener("click", toggleAutonomy);
   $("reset-button").addEventListener("click", resetSimulation);
+  $("camera-zoom-in").addEventListener("click", () => renderer.zoomBy(0.8));
+  $("camera-zoom-out").addEventListener("click", () => renderer.zoomBy(1.25));
+  $("camera-reset-view").addEventListener("click", () => renderer.resetCamera());
   $("save-button").addEventListener("click", saveRun);
   $("wind-speed").addEventListener("input", applyWind);
   $("wind-direction").addEventListener("input", applyWind);
@@ -108,18 +114,24 @@ function bindControls() {
   }
   $("show-airflow").addEventListener("change", applyVisualizations);
   $("show-rotor-wake").addEventListener("change", applyVisualizations);
+  $("flow-visualization").addEventListener("change", () => {
+    applyVisualizations();
+    updateFlowVisualizationNote();
+  });
   $("fly-mode-button").addEventListener("click", toggleAutonomy);
   $("world-settings-button").addEventListener("click", () => {
     $("world-card").scrollIntoView({ behavior: "smooth", block: "center" });
   });
   bindVirtualStick("left", "left-stick-base", "left-stick-knob");
   bindVirtualStick("right", "right-stick-base", "right-stick-knob");
+  wasm.sim_set_scenario(0);
   applyWind();
   applyWeather();
   applyDirectionalLight();
   applyDroneSpotlight();
   applyVisualizations();
   syncFlightMode();
+  updateMissionDisplay();
 
   window.addEventListener("keydown", (event) => {
     keys.add(event.code);
@@ -132,6 +144,58 @@ function bindControls() {
     if (event.code === "KeyR" && event.shiftKey) resetSimulation();
   });
   window.addEventListener("keyup", (event) => keys.delete(event.code));
+}
+
+function selectLevel() {
+  if (!wasm) return;
+  const tunnel = $("level-select").value === "wind-tunnel";
+  wasm.sim_set_scenario(tunnel ? 1 : 0);
+  if (renderer) renderer.setScenario($("level-select").value);
+  $("wind-speed").value = tunnel ? "6" : "0";
+  $("wind-direction").value = tunnel ? "180" : "0";
+  $("flow-visualization").value = "0";
+  $("show-airflow").checked = true;
+  $("show-rotor-wake").checked = true;
+  paused = false;
+  worldChanges.length = 0;
+  resetTouchSticks();
+  $("pause-button").textContent = "Pause";
+  $("save-status").textContent = "";
+  applyWind();
+  applyVisualizations();
+  syncFlightMode();
+  updateMissionDisplay();
+  updateTelemetry();
+}
+
+function updateMissionDisplay() {
+  const tunnel = $("level-select").value === "wind-tunnel";
+  $("mission-title").textContent = tunnel ? "Wind tunnel" : "Hill course";
+  $("mission-objective").textContent = tunnel
+    ? "Hold station in the airflow"
+    : "Navigate the waypoint course";
+  $("mission-detail").textContent = tunnel
+    ? "The drone stays fixed as live air particles curve around its frame and rotor wash."
+    : "Loop through all six markers while avoiding the terrain and columns.";
+  $("waypoint-progress").textContent = tunnel ? "HOLD" : "0 / 6";
+  $("target-coordinates").classList.toggle("hidden", tunnel);
+  $("flow-visualization-controls").classList.toggle("hidden", !tunnel);
+  $("autonomy-button").disabled = tunnel;
+  $("autonomy-button").textContent = tunnel ? "Stationary hold" : "Autonomy: On";
+  $("world-note").textContent = tunnel
+    ? "Choose particle traces, pressure estimate, or local velocity vectors. Rotor intake and downwash share one airflow field."
+    : "Wind affects flight. Weather and light are visual controls. Azimuth 0° points along +X; elevation is above the horizon.";
+  updateFlowVisualizationNote();
+}
+
+function updateFlowVisualizationNote() {
+  const descriptions = {
+    "0": "Particle paths show rotor intake and downwash.",
+    "1": "Pressure coefficient sampled throughout a 7×7×7 volume; warm is high, blue is low.",
+    "2": "Velocity vectors sampled throughout the same 3D volume.",
+  };
+  $("flow-visualization-note").textContent =
+    descriptions[$("flow-visualization").value] ?? descriptions["0"];
 }
 
 function recordWorldChange(type, values) {
@@ -253,6 +317,7 @@ function applyVisualizations() {
     Number($("show-airflow").checked),
     Number($("show-rotor-wake").checked),
   );
+  wasm.sim_set_flow_visualization(Number($("flow-visualization").value));
 }
 
 function togglePause() {
@@ -263,7 +328,7 @@ function togglePause() {
 }
 
 function toggleAutonomy() {
-  if (!wasm) return;
+  if (!wasm || $("level-select").value === "wind-tunnel") return;
   const enabled = wasm.sim_autonomy_enabled() === 0;
   wasm.sim_set_autonomy_enabled(Number(enabled));
   syncFlightMode();
@@ -273,6 +338,20 @@ function toggleAutonomy() {
 function syncFlightMode() {
   if (!wasm) return;
   const autonomous = wasm.sim_autonomy_enabled() !== 0;
+  const tunnel = $("level-select").value === "wind-tunnel";
+  if (tunnel) {
+    $("autonomy-button").disabled = true;
+    $("autonomy-button").textContent = "Stationary hold";
+    $("fly-mode-button").classList.add("hidden");
+    $("mode-chip").textContent = "WIND TUNNEL · FIXED HOVER";
+    $("mobile-sticks").classList.remove("active");
+    renderer.setFirstPerson(false);
+    $("input-hint").textContent = "The drone holds position while tunnel airflow and rotor wash are visualized.";
+    resetTouchSticks();
+    return;
+  }
+  $("autonomy-button").disabled = false;
+  $("fly-mode-button").classList.remove("hidden");
   $("autonomy-button").textContent = `Autonomy: ${autonomous ? "On" : "Off"}`;
   $("fly-mode-button").textContent = autonomous ? "Take control" : "Return to autopilot";
   $("mode-chip").textContent = autonomous ? "AUTONOMOUS" : "ONBOARD CAMERA · MANUAL";
@@ -468,6 +547,15 @@ function updateTelemetry() {
   const waypointIndex = wasm.sim_waypoint_index();
   const waypointCount = wasm.sim_waypoint_count();
   const lapsCompleted = wasm.sim_waypoint_lap_count();
+  if ($("level-select").value === "wind-tunnel") {
+    $("waypoint-progress").textContent = `${Number($("wind-speed").value).toFixed(1)} m/s`;
+    $("objective-status").textContent = "Stationary in test airflow";
+    $("objective-dot").classList.add("complete");
+    for (let index = 0; index < 4; index += 1) {
+      $(`rpm-${index}`).textContent = Math.round(wasm.sim_motor_rpm(index)).toLocaleString();
+    }
+    return;
+  }
   $("waypoint-progress").textContent = `${waypointIndex} / ${waypointCount}`;
   $("target-x").textContent = `${wasm.sim_waypoint_x().toFixed(1)} m`;
   $("target-y").textContent = `${wasm.sim_waypoint_y().toFixed(1)} m`;
@@ -487,6 +575,7 @@ function updateTelemetry() {
 function saveRun() {
   const result = {
     savedAt: new Date().toISOString(),
+    scenario: $("level-select").value,
     waypointCount: wasm.sim_waypoint_count(),
     waypointIndex: wasm.sim_waypoint_index(),
     waypointsCompleted: wasm.sim_waypoints_completed(),

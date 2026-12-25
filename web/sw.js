@@ -1,4 +1,4 @@
-const CACHE_NAME = "drone-simulator-shell-v13";
+const CACHE_NAME = "drone-simulator-shell-v18";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -9,6 +9,7 @@ const APP_SHELL = [
   "./manifest.webmanifest",
   "./sim.wasm",
   "./assets/hill-course.gltf",
+  "./assets/wind-tunnel.gltf",
   "./assets/quadcopter.gltf",
   "./assets/quadcopter.glb",
   "./assets/quadcopter-preview.html",

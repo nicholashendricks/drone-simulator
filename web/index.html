@@ -14,9 +14,13 @@
     <main class="app-shell">
       <header class="topbar">
         <a class="brand" href="./">DRONE <span>SIMULATOR</span></a>
-        <div class="scenario-label">
+        <div class="scenario-picker">
           <span class="live-indicator"></span>
-          HILL COURSE · 6 WAYPOINTS
+          <label class="visually-hidden" for="level-select">Level</label>
+          <select id="level-select" aria-label="Select level">
+            <option value="hill-course">Hill Course</option>
+            <option value="wind-tunnel">Wind Tunnel</option>
+          </select>
         </div>
         <button id="pause-button" class="button button-muted">Pause</button>
       </header>
@@ -83,6 +87,15 @@
               <label><input id="show-airflow" type="checkbox" checked><span>Airflow</span></label>
               <label><input id="show-rotor-wake" type="checkbox" checked><span>Rotor wake</span></label>
             </div>
+            <div id="flow-visualization-controls" class="flow-visualization-controls hidden">
+              <label for="flow-visualization">Tunnel flow rendering</label>
+              <select id="flow-visualization">
+                <option value="0">Particle traces</option>
+                <option value="1">3D pressure volume</option>
+                <option value="2">3D velocity vectors</option>
+              </select>
+              <p id="flow-visualization-note">Particle paths show rotor intake and downwash.</p>
+            </div>
             <div class="weather-label">Directional light</div>
             <div class="weather-toggles">
               <label><input id="directional-light-enabled" type="checkbox" checked><span>Sunlight enabled</span></label>
@@ -115,17 +128,17 @@
               <span>Beam angle</span><strong id="drone-spotlight-angle-value">65°</strong>
             </label>
             <input id="drone-spotlight-angle" type="range" min="20" max="100" step="5" value="65">
-            <p class="world-note">Wind affects flight. Weather and light are visual controls. Azimuth 0° points along +X; elevation is above the horizon.</p>
+            <p id="world-note" class="world-note">Wind affects flight. Weather and light are visual controls. Azimuth 0° points along +X; elevation is above the horizon.</p>
           </section>
 
           <section class="card mission-card">
             <div class="card-title-row">
-              <h2>Hill course</h2>
+              <h2 id="mission-title">Hill course</h2>
               <span id="waypoint-progress" class="objective-number">0 / 6</span>
             </div>
-            <p class="objective-title">Navigate the waypoint course</p>
-            <p class="objective-detail">Loop through all six markers while avoiding the terrain and columns.</p>
-            <div class="target-coordinates">
+            <p id="mission-objective" class="objective-title">Navigate the waypoint course</p>
+            <p id="mission-detail" class="objective-detail">Loop through all six markers while avoiding the terrain and columns.</p>
+            <div id="target-coordinates" class="target-coordinates">
               <span>X <strong id="target-x">3.0 m</strong></span>
               <span>Y <strong id="target-y">0.0 m</strong></span>
               <span>Z <strong id="target-z">2.0 m</strong></span>
@@ -175,7 +188,12 @@
             <span class="axis-key"><b>Y</b> RIGHT</span>
             <span class="axis-key"><b>Z</b> UP</span>
           </div>
-          <div class="viewport-help">Drag to orbit · Scroll to zoom</div>
+          <div class="viewport-help">Drag to orbit · Scroll, pinch, or use buttons to zoom</div>
+          <div class="viewport-zoom-controls" role="group" aria-label="Camera zoom">
+            <button id="camera-zoom-out" type="button" aria-label="Zoom out">-</button>
+            <button id="camera-reset-view" type="button" aria-label="Reset camera view">Fit</button>
+            <button id="camera-zoom-in" type="button" aria-label="Zoom in">+</button>
+          </div>
         </section>
 
         <aside class="telemetry-panel">

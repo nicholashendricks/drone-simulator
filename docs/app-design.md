@@ -96,8 +96,10 @@ include:
 - **Hill waypoint course:** six ordered waypoints on uneven hilly terrain,
   forming a continuous loop around column obstacles with adjustable wind and
   weather.
-- **Wind tunnel:** controlled air speed and direction for measuring drag,
-  stability, and lift.
+- **Wind tunnel:** a selectable, bundled tunnel level where the drone holds a
+  fixed hover against adjustable airflow. Dense, staggered waves of air
+  particles advect through the test section and curve around the drone,
+  including rotor wash.
 - **Lift test:** measure payload capacity, hover margin, and energy use.
 - **Tow test:** measure towing force, load, speed, and stability.
 - **Carry test:** evaluate payload mass, balance, range, and control.
@@ -131,6 +133,18 @@ has a visibility overlay. The sky uses a procedural cloud texture; directional
 sunlight and the drone spotlight visibly shade textured meshes. The initial
 prototype visualizes a simplified airflow field; it is not a full
 computational-fluid-dynamics solver.
+
+The bundled wind-tunnel level keeps the test drone at a fixed position while
+balancing modeled wind drag and gravity. Six staggered waves of wind-tunnel
+particles carry their positions through a local flow field each simulation step,
+which bends their sampled trails around the airframe. A shared actuator-disk
+flow field draws the same particles into the rotors and accelerates them into
+downwash, so the wake is visible in their trajectories rather than in separate
+synthetic rotor trails. Select particle traces, a Bernoulli pressure-coefficient
+estimate, or local velocity vectors to inspect that same field. Pressure and
+velocity are sampled on a three-dimensional 7×7×7 grid around the drone rather
+than a single plane; this is a visualized prototype flow model, not a full CFD
+solver.
 
 ### Free-build sandbox
 
@@ -301,6 +315,8 @@ used.
 - Build a quadcopter from compatible components.
 - Navigate a six-waypoint hill course that loops continuously around column
   obstacles.
+- Select the bundled wind tunnel and observe a stationary hover with simulated
+  airflow particles passing around the drone.
 - Adjust wind speed/direction and toggle rain, fog, snow, airflow, and rotor
   wake visualizations during the run.
 - Use phone flight mode with two touch sticks and an onboard forward view.
