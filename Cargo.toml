@@ -3,8 +3,16 @@ name = "drone-simulator"
 version = "0.1.0"
 edition = "2021"
 
+[workspace]
+members = ["firmware"]
+default-members = [".", "firmware"]
+resolver = "2"
+
 [lib]
 crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+drone-firmware = { path = "firmware" }
 
 [profile.release]
 opt-level = 2

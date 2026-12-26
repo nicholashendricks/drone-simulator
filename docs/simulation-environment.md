@@ -118,7 +118,9 @@ Initial world controls include:
   selected world defines them.
 - **Weather:** set rain and snowfall intensity and fog density. Weather
   affects the visible scene and relevant sensor measurements; precipitation
-  may also change exposed ground-surface conditions.
+  may also change exposed ground-surface conditions. Rain and snow particles
+  are emitted and advected in world space rather than repositioned relative
+  to the camera or vehicle.
 - **Airflow visualization:** display ambient wind vectors and rotor wake
   around the vehicle. Visualized airflow must use the same wind setting and
   rotor operating state as the simulation. A simplified real-time field is

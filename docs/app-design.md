@@ -20,8 +20,9 @@ vehicle states, and mission outcomes understandable.
   behind vehicle behavior instead of hiding failures.
 - **One simulation across platforms:** desktop and phone share the same
   scenarios, physics rules, and saved designs.
-- **Autonomy is configurable:** initial behaviors are provided by the app and
-  adjusted through parameters rather than user-authored code.
+- **Autonomy is onboard:** each vehicle runs its own program using only its
+  installed sensors and actuators; simulation internals and external services
+  are not part of its decision loop.
 - **Realism first:** provide minimal assists and avoid changing physics to
   make a design appear successful.
 
@@ -60,7 +61,7 @@ telemetry.
 1. **Choose an activity:** start a curated mission, open a test environment,
    or enter the free-build sandbox.
 2. **Prepare a drone:** select or build a vehicle, inspect its mass and
-   capability warnings, and configure its autonomy and controls.
+   capability warnings, configure its sensors, and install an onboard program.
 3. **Run the simulation:** launch the vehicle in the chosen environment.
 4. **Observe and inspect:** follow the drone in 3D, pause or resume, inspect
    telemetry and forces, and intervene when needed.
@@ -70,6 +71,9 @@ telemetry.
 Saved vehicle designs and scenario settings should be reusable across
 activities. Test and mission runs should be repeatable on the same device
 and build with the same scenario and simulation settings.
+
+See [Onboard Computer](onboard-computer.md) for the firmware boundary, sensor
+contract, and program lifecycle.
 
 ## Activity modes
 
@@ -128,23 +132,27 @@ simulation state preserves current world settings. Mission rules may lock a
 setting but must show that it is locked.
 
 The 3D viewport can show wind vectors and rotor wake so users can inspect
-airflow around a drone. Rain and snow have visible particle effects, and fog
-has a visibility overlay. The sky uses a procedural cloud texture; directional
-sunlight and the drone spotlight visibly shade textured meshes. The initial
-prototype visualizes a simplified airflow field; it is not a full
-computational-fluid-dynamics solver.
+airflow around a drone. Airflow, rain, and snow particles retain world-space
+positions and are advanced by the simulation; emitters only assign world-space
+positions to newly spawned particles. Fog has a visibility overlay. The sky
+uses a procedural cloud texture; directional sunlight and the drone spotlight
+visibly shade textured meshes. The initial prototype visualizes a simplified
+airflow field; it is not a full computational-fluid-dynamics solver.
 
 The bundled wind-tunnel level keeps the test drone at a fixed position while
 balancing modeled wind drag and gravity. Six staggered waves of wind-tunnel
-particles carry their positions through a local flow field each simulation step,
-which bends their sampled trails around the airframe. A shared actuator-disk
-flow field draws the same particles into the rotors and accelerates them into
-downwash, so the wake is visible in their trajectories rather than in separate
-synthetic rotor trails. Select particle traces, a Bernoulli pressure-coefficient
-estimate, or local velocity vectors to inspect that same field. Pressure and
-velocity are sampled on a three-dimensional 7×7×7 grid around the drone rather
-than a single plane; this is a visualized prototype flow model, not a full CFD
-solver.
+particles are emitted in world space with the freestream velocity, while
+additional particles are emitted from each rotor disk using its local flow
+velocity. Both sources are advected through the shared field using midpoint
+integration. The actuator-disk velocity field also draws incoming particles
+into the rotor disks and accelerates them into downwash, so wakes from both
+inlet flow and rotor emissions appear in particle trajectories rather than as
+separate synthetic rotor trails. The fuselage collision volume leaves the rotor
+disks exposed to incoming flow. Select particle traces, a Bernoulli
+pressure-coefficient estimate, or local velocity vectors to inspect that same
+field. Pressure and velocity are sampled on a three-dimensional 7×7×7 grid
+around the drone rather than a single plane; this is a visualized prototype
+flow model, not a full CFD solver.
 
 ### Free-build sandbox
 
@@ -214,9 +222,11 @@ remain reproducible.
 
 ## Autonomy and control
 
-The first release uses built-in configurable behaviors, not a code editor or
-visual programming system. Users choose an applicable behavior and tune its
-objective parameters, for example:
+Programs implement the onboard `FlightProgram` interface and receive only
+sensor samples and fixed-step timing. The initial firmware is written in Rust
+and compiled into the simulator. There is no in-app source editor, runtime
+compiler, or dynamic firmware loader yet. Built-in programs cover behaviors
+such as:
 
 - Navigate to position or waypoint.
 - Search a defined area.
@@ -224,10 +234,10 @@ objective parameters, for example:
 - Approach, carry, tow, or deliver a payload.
 - Return to a designated location.
 
-Autonomy consumes timestamped, imperfect sensor samples. It does not receive
-direct access to hidden simulation state. The first sensor-enabled
-waypoint-flight slice must use IMU, GNSS, barometer, and a configurable
-forward range sensor; the full sensor catalog is added in stages.
+Autonomy consumes timestamped sensor samples with explicit validity and does
+not receive direct access to hidden simulation state. The current simulator
+adapter supplies idealized IMU, GNSS-like navigation, and barometer readings;
+noise, latency, failures, and a forward range sensor remain planned work.
 
 The simulation distinguishes autonomy commands from manual user intervention.
 Users can pause, inspect, resume, or take control where the vehicle supports
@@ -339,7 +349,7 @@ used.
 ### Not included initially
 
 - User-created or shared levels.
-- User-authored autonomy code or visual programming.
+- In-app firmware editor, runtime compiler, or dynamic program loading.
 - Coordinated multi-drone missions.
 - Online multiplayer or shared live simulations.
 - A requirement for cloud simulation; local operation is the baseline.

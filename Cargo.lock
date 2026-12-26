@@ -3,5 +3,12 @@
 version = 4
 
 [[package]]
+name = "drone-firmware"
+version = "0.1.0"
+
+[[package]]
 name = "drone-simulator"
 version = "0.1.0"
+dependencies = [
+ "drone-firmware",
+]

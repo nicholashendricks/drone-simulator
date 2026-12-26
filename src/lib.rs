@@ -1,4 +1,8 @@
 use core::ops::{Add, AddAssign, Mul, Sub};
+use drone_firmware::{
+    BarometerReading, FlightCommand, FlightProgramConfig, ImuReading, NavigationReading,
+    OnboardComputer, SensorReadings, SensorSample, WaypointProgram, DEFAULT_WAYPOINTS,
+};
 
 const FIXED_DT: f32 = 1.0 / 120.0;
 const MAX_SUBSTEPS: u32 = 8;
@@ -12,30 +16,68 @@ const VEHICLE_MASS: f32 = 1.2;
 const BATTERY_CAPACITY_WH: f32 = 100.0;
 const MAX_RENDER_VERTICES: usize = 8192;
 const RENDER_FLOATS_PER_VERTEX: usize = 7;
-const AIR_PARTICLE_COUNT: usize = 384;
+const WIND_PARTICLE_COUNT: usize = 384;
+const ROTOR_EMITTER_COUNT: usize = 4;
+const ROTOR_PARTICLES_PER_EMITTER: usize = 32;
+const ROTOR_PARTICLE_COUNT: usize = ROTOR_EMITTER_COUNT * ROTOR_PARTICLES_PER_EMITTER;
+const AIR_PARTICLE_COUNT: usize = WIND_PARTICLE_COUNT + ROTOR_PARTICLE_COUNT;
+const RAIN_PARTICLE_COUNT: usize = 160;
+const SNOW_PARTICLE_COUNT: usize = 100;
+const PRECIPITATION_PARTICLE_COUNT: usize = RAIN_PARTICLE_COUNT + SNOW_PARTICLE_COUNT;
 const AIR_PARTICLE_WAVE_COUNT: usize = 6;
-const AIR_PARTICLES_PER_WAVE: usize = AIR_PARTICLE_COUNT / AIR_PARTICLE_WAVE_COUNT;
+const AIR_PARTICLES_PER_WAVE: usize = WIND_PARTICLE_COUNT / AIR_PARTICLE_WAVE_COUNT;
 const AIR_PARTICLE_SIDE_COUNT: usize = 8;
 const AIR_PARTICLE_TRAIL_POINTS: usize = 8;
 const AIR_PARTICLE_TRAIL_INTERVAL: f32 = 0.035;
-const AIRFRAME_RADIUS: f32 = 0.29;
+const FUSELAGE_RADIUS: f32 = 0.09;
 const TUNNEL_INLET_DISTANCE: f32 = 4.3;
 const TUNNEL_AIRFLOW_SPEED: f32 = 6.0;
 const FLOW_VOLUME_DIVISIONS: i32 = 6;
 const FLOW_VOLUME_SPACING: f32 = 0.42;
-const WAYPOINTS: [Vec3; 6] = [
-    Vec3::new(3.0, 0.0, 2.0),
-    Vec3::new(7.2, 3.2, 2.5),
-    Vec3::new(11.5, 4.8, 2.7),
-    Vec3::new(14.0, 3.5, 2.7),
-    Vec3::new(11.0, 7.0, 3.0),
-    Vec3::new(5.5, 6.0, 2.5),
-];
+const MAX_ROTOR_THRUST_NEWTONS: f32 = AIR_DENSITY
+    * ROTOR_CT
+    * (MAX_RPM / 60.0)
+    * (MAX_RPM / 60.0)
+    * ROTOR_DIAMETER
+    * ROTOR_DIAMETER
+    * ROTOR_DIAMETER
+    * ROTOR_DIAMETER;
 const COLUMNS: [(f32, f32, f32, f32); 3] = [
     (4.8, -1.6, 0.35, 2.8),
     (8.8, 1.6, 0.35, 3.1),
     (11.0, -2.5, 0.4, 2.2),
 ];
+
+fn idealized_sensor_readings(
+    timestamp_seconds: f32,
+    position_meters: [f32; 3],
+    velocity_meters_per_second: [f32; 3],
+    attitude_radians: [f32; 3],
+    angular_velocity_radians_per_second: [f32; 3],
+) -> SensorReadings {
+    SensorReadings {
+        imu: SensorSample::valid(
+            timestamp_seconds,
+            ImuReading {
+                attitude_radians,
+                angular_velocity_radians_per_second,
+            },
+        ),
+        navigation: SensorSample::valid(
+            timestamp_seconds,
+            NavigationReading {
+                position_meters,
+                velocity_meters_per_second,
+            },
+        ),
+        barometer: SensorSample::valid(
+            timestamp_seconds,
+            BarometerReading {
+                altitude_meters: position_meters[2],
+            },
+        ),
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Vec3 {
@@ -156,6 +198,7 @@ impl Scenario {
 #[derive(Clone, Copy, Debug)]
 struct AirParticle {
     position: Vec3,
+    velocity: Vec3,
     trail: [Vec3; AIR_PARTICLE_TRAIL_POINTS],
     age: f32,
     trail_accumulator: f32,
@@ -165,10 +208,24 @@ struct AirParticle {
 impl AirParticle {
     const EMPTY: Self = Self {
         position: Vec3::ZERO,
+        velocity: Vec3::ZERO,
         trail: [Vec3::ZERO; AIR_PARTICLE_TRAIL_POINTS],
         age: 0.0,
         trail_accumulator: 0.0,
         trail_sample_count: 1,
+    };
+}
+
+#[derive(Clone, Copy, Debug)]
+struct PrecipitationParticle {
+    position: Vec3,
+    velocity: Vec3,
+}
+
+impl PrecipitationParticle {
+    const EMPTY: Self = Self {
+        position: Vec3::ZERO,
+        velocity: Vec3::ZERO,
     };
 }
 
@@ -190,8 +247,7 @@ struct Simulation {
     velocity: Vec3,
     attitude: Vec3,
     angular_velocity: Vec3,
-    waypoint_index: usize,
-    waypoints_completed: u64,
+    onboard: OnboardComputer<WaypointProgram>,
     motor_rpm: [f32; 4],
     controls: Controls,
     wind_speed: f32,
@@ -208,6 +264,7 @@ struct Simulation {
     autonomy_enabled: bool,
     paused: bool,
     air_particles: [AirParticle; AIR_PARTICLE_COUNT],
+    precipitation_particles: [PrecipitationParticle; PRECIPITATION_PARTICLE_COUNT],
 }
 
 impl Simulation {
@@ -218,8 +275,11 @@ impl Simulation {
             velocity: Vec3::ZERO,
             attitude: Vec3::ZERO,
             angular_velocity: Vec3::ZERO,
-            waypoint_index: 0,
-            waypoints_completed: 0,
+            onboard: OnboardComputer::new(WaypointProgram::new(FlightProgramConfig {
+                vehicle_mass_kg: VEHICLE_MASS,
+                max_rotor_thrust_newtons: MAX_ROTOR_THRUST_NEWTONS,
+                gravity_meters_per_second_squared: GRAVITY,
+            })),
             motor_rpm: [0.0; 4],
             controls: Controls {
                 roll: 0.0,
@@ -241,6 +301,7 @@ impl Simulation {
             autonomy_enabled: true,
             paused: false,
             air_particles: [AirParticle::EMPTY; AIR_PARTICLE_COUNT],
+            precipitation_particles: [PrecipitationParticle::EMPTY; PRECIPITATION_PARTICLE_COUNT],
         }
     }
 
@@ -253,8 +314,7 @@ impl Simulation {
         self.velocity = Vec3::ZERO;
         self.attitude = Vec3::ZERO;
         self.angular_velocity = Vec3::ZERO;
-        self.waypoint_index = 0;
-        self.waypoints_completed = 0;
+        self.onboard.reset();
         self.motor_rpm = [0.0; 4];
         self.controls = Controls::default();
         self.battery_wh = BATTERY_CAPACITY_WH;
@@ -280,43 +340,161 @@ impl Simulation {
                 self.initialize_air_particles();
             }
         }
+        self.initialize_precipitation_particles();
     }
 
     fn initialize_air_particles(&mut self) {
-        let direction = self.wind_velocity().normalized();
-        let side = Vec3::new(-direction.y, direction.x, 0.0);
         for index in 0..AIR_PARTICLE_COUNT {
-            let wave = index / AIR_PARTICLES_PER_WAVE;
-            let local_index = index % AIR_PARTICLES_PER_WAVE;
-            let side_index = local_index % AIR_PARTICLE_SIDE_COUNT;
-            let height_index = local_index / AIR_PARTICLE_SIDE_COUNT;
-            let side_offset =
-                (side_index as f32 / (AIR_PARTICLE_SIDE_COUNT - 1) as f32 * 2.0 - 1.0) * 1.2;
-            let height_offset =
-                (height_index as f32 / (AIR_PARTICLE_SIDE_COUNT - 1) as f32 * 2.0 - 1.0) * 1.0;
-            let wave_distance = TUNNEL_INLET_DISTANCE - wave as f32 * 0.68;
-            let spawn = self.position - direction * wave_distance
-                + side * (side_offset + (index as f32 * 1.7).sin() * 0.025)
-                + Vec3::new(0.0, 0.0, height_offset);
-            self.air_particles[index] = AirParticle {
-                position: spawn,
-                trail: [spawn; AIR_PARTICLE_TRAIL_POINTS],
-                age: 0.0,
-                trail_accumulator: 0.0,
-                trail_sample_count: 1,
-            };
+            self.air_particles[index] = self.spawn_air_particle(index);
         }
         for _ in 0..90 {
             self.update_air_particles(FIXED_DT);
         }
     }
 
+    fn spawn_air_particle(&self, index: usize) -> AirParticle {
+        if index >= WIND_PARTICLE_COUNT {
+            return self.spawn_rotor_air_particle(index);
+        }
+
+        let wind = self.wind_velocity();
+        let direction = wind.normalized();
+        let side = Vec3::new(-direction.y, direction.x, 0.0);
+        let wave = index / AIR_PARTICLES_PER_WAVE;
+        let local_index = index % AIR_PARTICLES_PER_WAVE;
+        let side_index = local_index % AIR_PARTICLE_SIDE_COUNT;
+        let height_index = local_index / AIR_PARTICLE_SIDE_COUNT;
+        let side_offset =
+            (side_index as f32 / (AIR_PARTICLE_SIDE_COUNT - 1) as f32 * 2.0 - 1.0) * 1.2;
+        let height_offset =
+            (height_index as f32 / (AIR_PARTICLE_SIDE_COUNT - 1) as f32 * 2.0 - 1.0) * 1.0;
+        let wave_distance = TUNNEL_INLET_DISTANCE - wave as f32 * 0.68;
+        let position = self.position - direction * wave_distance
+            + side * (side_offset + (index as f32 * 1.7).sin() * 0.025)
+            + Vec3::new(0.0, 0.0, height_offset);
+        AirParticle {
+            position,
+            velocity: wind,
+            trail: [position; AIR_PARTICLE_TRAIL_POINTS],
+            age: 0.0,
+            trail_accumulator: 0.0,
+            trail_sample_count: 1,
+        }
+    }
+
+    fn spawn_rotor_air_particle(&self, index: usize) -> AirParticle {
+        let emitter_index = (index - WIND_PARTICLE_COUNT) / ROTOR_PARTICLES_PER_EMITTER;
+        let local_index = (index - WIND_PARTICLE_COUNT) % ROTOR_PARTICLES_PER_EMITTER;
+        let arm_ends = [
+            Vec3::new(ARM_LENGTH, ARM_LENGTH, 0.0),
+            Vec3::new(ARM_LENGTH, -ARM_LENGTH, 0.0),
+            Vec3::new(-ARM_LENGTH, ARM_LENGTH, 0.0),
+            Vec3::new(-ARM_LENGTH, -ARM_LENGTH, 0.0),
+        ];
+        let axis = rotate(Vec3::new(0.0, 0.0, 1.0), self.attitude).normalized();
+        let rotor = self.position + rotate(arm_ends[emitter_index], self.attitude);
+        let radius = (ROTOR_DIAMETER * 0.5)
+            * ((local_index as f32 + 0.5) / ROTOR_PARTICLES_PER_EMITTER as f32).sqrt();
+        let angle = local_index as f32 * 2.399_963_1
+            + self.elapsed_seconds * 1.7
+            + emitter_index as f32 * core::f32::consts::FRAC_PI_2;
+        let disk_offset = rotate(
+            Vec3::new(radius * angle.cos(), radius * angle.sin(), 0.0),
+            self.attitude,
+        );
+        let position = rotor + disk_offset - axis * 0.015;
+        let velocity = wind_tunnel_airflow_at(self, position);
+        AirParticle {
+            position,
+            velocity,
+            trail: [position; AIR_PARTICLE_TRAIL_POINTS],
+            age: 0.0,
+            trail_accumulator: 0.0,
+            trail_sample_count: 1,
+        }
+    }
+
+    fn set_weather(&mut self, rain: bool, fog: bool, snow: bool) {
+        if rain && !self.rain_enabled {
+            self.initialize_rain_particles();
+        }
+        if snow && !self.snow_enabled {
+            self.initialize_snow_particles();
+        }
+        self.rain_enabled = rain;
+        self.fog_enabled = fog;
+        self.snow_enabled = snow;
+    }
+
+    fn initialize_precipitation_particles(&mut self) {
+        if self.rain_enabled {
+            self.initialize_rain_particles();
+        }
+        if self.snow_enabled {
+            self.initialize_snow_particles();
+        }
+    }
+
+    fn initialize_rain_particles(&mut self) {
+        for index in 0..RAIN_PARTICLE_COUNT {
+            self.precipitation_particles[index] = self.spawn_precipitation_particle(index, false);
+        }
+    }
+
+    fn initialize_snow_particles(&mut self) {
+        for index in RAIN_PARTICLE_COUNT..PRECIPITATION_PARTICLE_COUNT {
+            self.precipitation_particles[index] = self.spawn_precipitation_particle(index, true);
+        }
+    }
+
+    fn spawn_precipitation_particle(&self, index: usize, snow: bool) -> PrecipitationParticle {
+        let seed = index as f32;
+        let unit_x = (seed * 127.1).sin().abs().fract();
+        let unit_y = (seed * 311.7 + 9.2).sin().abs().fract();
+        let phase = (seed * 0.618).rem_euclid(1.0);
+        let x = self.position.x - 6.0 + unit_x * 12.0;
+        let y = self.position.y - 5.0 + unit_y * 10.0;
+        let z = terrain_height(x, y) + 0.5 + phase * 6.0;
+        let wind = self.wind_velocity();
+        PrecipitationParticle {
+            position: Vec3::new(x, y, z),
+            velocity: Vec3::new(wind.x, wind.y, if snow { -1.3 } else { -8.0 }),
+        }
+    }
+
+    fn update_precipitation_particles(&mut self, dt: f32) {
+        for index in 0..PRECIPITATION_PARTICLE_COUNT {
+            let snow = index >= RAIN_PARTICLE_COUNT;
+            if (snow && !self.snow_enabled) || (!snow && !self.rain_enabled) {
+                continue;
+            }
+
+            let mut particle = self.precipitation_particles[index];
+            let wind = self.wind_velocity();
+            particle.velocity = Vec3::new(wind.x, wind.y, if snow { -1.3 } else { -8.0 });
+            particle.position += particle.velocity * dt;
+            if particle.position.z <= terrain_height(particle.position.x, particle.position.y) {
+                particle = self.spawn_precipitation_particle(index, snow);
+            }
+            self.precipitation_particles[index] = particle;
+        }
+    }
+
     fn waypoint(&self) -> Vec3 {
-        WAYPOINTS[self.waypoint_index]
+        let waypoint = self.onboard.program().active_waypoint();
+        Vec3::new(waypoint[0], waypoint[1], waypoint[2])
+    }
+
+    fn waypoint_index(&self) -> usize {
+        self.onboard.program().waypoint_index()
+    }
+
+    fn waypoints_completed(&self) -> u64 {
+        self.onboard.program().waypoints_completed()
     }
 
     fn all_waypoints_reached(&self) -> bool {
-        self.waypoints_completed >= WAYPOINTS.len() as u64
+        self.waypoints_completed() >= DEFAULT_WAYPOINTS.len() as u64
     }
 
     fn wind_velocity(&self) -> Vec3 {
@@ -352,19 +530,33 @@ impl Simulation {
             return;
         }
 
-        let max_thrust = maximum_rotor_thrust();
-        let (collective, roll, pitch, yaw) = if self.battery_wh <= 0.0 {
-            (0.0, 0.0, 0.0, 0.0)
+        let command = if self.battery_wh <= 0.0 {
+            FlightCommand::default()
         } else if self.autonomy_enabled {
-            self.autopilot(max_thrust)
+            let sensors = idealized_sensor_readings(
+                self.elapsed_seconds,
+                [self.position.x, self.position.y, self.position.z],
+                [self.velocity.x, self.velocity.y, self.velocity.z],
+                [self.attitude.x, self.attitude.y, self.attitude.z],
+                [
+                    self.angular_velocity.x,
+                    self.angular_velocity.y,
+                    self.angular_velocity.z,
+                ],
+            );
+            self.onboard.update(&sensors, dt)
         } else {
-            (
-                self.controls.throttle.clamp(0.0, 1.0),
-                self.controls.roll.clamp(-1.0, 1.0) * 0.055,
-                self.controls.pitch.clamp(-1.0, 1.0) * 0.055,
-                self.controls.yaw.clamp(-1.0, 1.0) * 0.025,
-            )
+            FlightCommand {
+                throttle: self.controls.throttle,
+                roll: self.controls.roll,
+                pitch: self.controls.pitch,
+                yaw: self.controls.yaw,
+            }
         };
+        let collective = command.throttle.clamp(0.0, 1.0);
+        let roll = command.roll.clamp(-1.0, 1.0) * 0.055;
+        let pitch = command.pitch.clamp(-1.0, 1.0) * 0.055;
+        let yaw = command.yaw.clamp(-1.0, 1.0) * 0.025;
 
         let motor_mix = [
             (1.0, 1.0, 1.0),
@@ -437,11 +629,7 @@ impl Simulation {
         self.battery_wh =
             (self.battery_wh - power_watts * dt / 3600.0).clamp(0.0, BATTERY_CAPACITY_WH);
         self.elapsed_seconds += dt;
-
-        if (self.position - self.waypoint()).length() < 0.45 && self.velocity.length() < 0.55 {
-            self.waypoints_completed = self.waypoints_completed.saturating_add(1);
-            self.waypoint_index = (self.waypoint_index + 1) % WAYPOINTS.len();
-        }
+        self.update_precipitation_particles(dt);
     }
 
     fn step_wind_tunnel(&mut self, dt: f32) {
@@ -472,6 +660,7 @@ impl Simulation {
             (self.battery_wh - power_watts * dt / 3600.0).clamp(0.0, BATTERY_CAPACITY_WH);
         self.elapsed_seconds += dt;
         self.update_air_particles(dt);
+        self.update_precipitation_particles(dt);
     }
 
     fn update_air_particles(&mut self, dt: f32) {
@@ -481,44 +670,29 @@ impl Simulation {
             return;
         }
         let direction = wind * (1.0 / speed);
-        let side = Vec3::new(-direction.y, direction.x, 0.0);
         for index in 0..AIR_PARTICLE_COUNT {
             let mut particle = self.air_particles[index];
-            let flow = wind_tunnel_airflow_at(self, particle.position);
-            particle.position += flow * dt;
+            let start_velocity = wind_tunnel_airflow_at(self, particle.position);
+            let midpoint = particle.position + start_velocity * (0.5 * dt);
+            particle.velocity = wind_tunnel_airflow_at(self, midpoint);
+            particle.position += particle.velocity * dt;
 
             let from_drone = particle.position - self.position;
             let distance = from_drone.length();
-            if distance < AIRFRAME_RADIUS {
-                if distance < 0.0001 {
-                    particle.position += side
-                        * if index % 2 == 0 {
-                            AIRFRAME_RADIUS
-                        } else {
-                            -AIRFRAME_RADIUS
-                        };
+            if distance < FUSELAGE_RADIUS {
+                let normal = if distance > 0.0001 {
+                    from_drone * (1.0 / distance)
                 } else {
-                    particle.position = self.position + from_drone * (AIRFRAME_RADIUS / distance);
+                    Vec3::new(1.0, 0.0, 0.0)
+                };
+                particle.position = self.position + normal * FUSELAGE_RADIUS;
+                let inward_speed = particle.velocity.dot(normal);
+                if inward_speed < 0.0 {
+                    particle.velocity = particle.velocity - normal * inward_speed;
                 }
             }
             if (particle.position - self.position).dot(direction) > 4.8 {
-                let wave = index / AIR_PARTICLES_PER_WAVE;
-                let local_index = index % AIR_PARTICLES_PER_WAVE;
-                let side_index = local_index % AIR_PARTICLE_SIDE_COUNT;
-                let height_index = local_index / AIR_PARTICLE_SIDE_COUNT;
-                let side_offset =
-                    (side_index as f32 / (AIR_PARTICLE_SIDE_COUNT - 1) as f32 * 2.0 - 1.0) * 1.2;
-                let height_offset =
-                    (height_index as f32 / (AIR_PARTICLE_SIDE_COUNT - 1) as f32 * 2.0 - 1.0) * 1.0;
-                let wave_distance = TUNNEL_INLET_DISTANCE - wave as f32 * 0.68;
-                let spawn = self.position - direction * wave_distance
-                    + side * (side_offset + (index as f32 * 1.7).sin() * 0.025)
-                    + Vec3::new(0.0, 0.0, height_offset);
-                particle.position = spawn;
-                particle.trail = [spawn; AIR_PARTICLE_TRAIL_POINTS];
-                particle.age = 0.0;
-                particle.trail_accumulator = 0.0;
-                particle.trail_sample_count = 1;
+                particle = self.spawn_air_particle(index);
             }
             particle.age += dt;
             particle.trail_accumulator += dt;
@@ -560,36 +734,6 @@ impl Simulation {
             }
         }
     }
-
-    fn autopilot(&self, max_thrust: f32) -> (f32, f32, f32, f32) {
-        if self.battery_wh <= 0.0 {
-            return (0.0, 0.0, 0.0, 0.0);
-        }
-
-        let error = self.waypoint() - self.position;
-        let acceleration_x = (error.x * 0.8 - self.velocity.x * 1.1).clamp(-3.0, 3.0);
-        let acceleration_y = (error.y * 0.8 - self.velocity.y * 1.1).clamp(-3.0, 3.0);
-        let acceleration_z = (error.z * 2.2 - self.velocity.z * 1.5).clamp(-5.0, 4.0);
-
-        let (sin_yaw, cos_yaw) = self.attitude.z.sin_cos();
-        let target_pitch = ((acceleration_x * cos_yaw + acceleration_y * sin_yaw) / GRAVITY)
-            .atan()
-            .clamp(-0.35, 0.35);
-        let target_roll = ((acceleration_x * sin_yaw - acceleration_y * cos_yaw) / GRAVITY)
-            .atan()
-            .clamp(-0.35, 0.35);
-        let roll = ((target_roll - self.attitude.x) * 1.8 - self.angular_velocity.x * 0.75)
-            .clamp(-0.055, 0.055);
-        let pitch = ((target_pitch - self.attitude.y) * 1.8 - self.angular_velocity.y * 0.75)
-            .clamp(-0.055, 0.055);
-        let yaw = (-self.attitude.z * 0.8 - self.angular_velocity.z * 0.5).clamp(-0.025, 0.025);
-
-        let vertical_alignment = (self.attitude.x.cos() * self.attitude.y.cos()).clamp(0.5, 1.0);
-        let required_force =
-            VEHICLE_MASS * (GRAVITY + acceleration_z).max(0.0) / vertical_alignment;
-        let collective = (required_force / (4.0 * max_thrust)).sqrt().clamp(0.0, 1.0);
-        (collective, roll, pitch, yaw)
-    }
 }
 
 fn rotor_thrust(revolutions_per_second: f32, diameter: f32, thrust_coefficient: f32) -> f32 {
@@ -597,7 +741,7 @@ fn rotor_thrust(revolutions_per_second: f32, diameter: f32, thrust_coefficient: 
 }
 
 fn maximum_rotor_thrust() -> f32 {
-    rotor_thrust(MAX_RPM / 60.0, ROTOR_DIAMETER, ROTOR_CT)
+    MAX_ROTOR_THRUST_NEWTONS
 }
 
 fn rotor_induced_airflow_at(simulation: &Simulation, point: Vec3) -> Vec3 {
@@ -657,8 +801,8 @@ fn rotor_induced_airflow_at(simulation: &Simulation, point: Vec3) -> Vec3 {
 fn wind_tunnel_airflow_at(simulation: &Simulation, point: Vec3) -> Vec3 {
     let wind = simulation.wind_velocity();
     let relative = point - simulation.position;
-    let safe_distance = relative.length().max(AIRFRAME_RADIUS);
-    let radius_cubed = AIRFRAME_RADIUS.powi(3);
+    let safe_distance = relative.length().max(FUSELAGE_RADIUS);
+    let radius_cubed = FUSELAGE_RADIUS.powi(3);
     let distance_cubed = safe_distance.powi(3);
     let distance_fifth = safe_distance.powi(5);
     let around_drone = wind * (1.0 + 0.5 * radius_cubed / distance_cubed)
@@ -773,9 +917,7 @@ pub extern "C" fn sim_set_wind(speed: f32, direction_degrees: f32) {
 #[no_mangle]
 pub extern "C" fn sim_set_weather(rain: u32, fog: u32, snow: u32) {
     with_simulation(|simulation| {
-        simulation.rain_enabled = rain != 0;
-        simulation.fog_enabled = fog != 0;
-        simulation.snow_enabled = snow != 0;
+        simulation.set_weather(rain != 0, fog != 0, snow != 0);
     });
 }
 
@@ -857,23 +999,24 @@ pub extern "C" fn sim_autonomy_enabled() -> u32 {
 
 #[no_mangle]
 pub extern "C" fn sim_waypoint_index() -> u32 {
-    with_simulation(|simulation| simulation.waypoint_index as u32)
+    with_simulation(|simulation| simulation.waypoint_index() as u32)
 }
 
 #[no_mangle]
 pub extern "C" fn sim_waypoint_count() -> u32 {
-    WAYPOINTS.len() as u32
+    DEFAULT_WAYPOINTS.len() as u32
 }
 
 #[no_mangle]
 pub extern "C" fn sim_waypoints_completed() -> u32 {
-    with_simulation(|simulation| simulation.waypoints_completed.min(u32::MAX as u64) as u32)
+    with_simulation(|simulation| simulation.waypoints_completed().min(u32::MAX as u64) as u32)
 }
 
 #[no_mangle]
 pub extern "C" fn sim_waypoint_lap_count() -> u32 {
     with_simulation(|simulation| {
-        (simulation.waypoints_completed / WAYPOINTS.len() as u64).min(u32::MAX as u64) as u32
+        (simulation.waypoints_completed() / DEFAULT_WAYPOINTS.len() as u64).min(u32::MAX as u64)
+            as u32
     })
 }
 
@@ -1172,31 +1315,20 @@ fn render_scene(simulation: &Simulation, writer: &mut VertexWriter) {
     }
 
     fn render_precipitation(simulation: &Simulation, writer: &mut VertexWriter, snow: bool) {
-        let count = if snow { 100 } else { 160 };
-        let fall_speed = if snow { 1.3 } else { 8.0 };
-        let wind = simulation.wind_velocity();
         let color = if snow {
             [0.85, 0.93, 1.0, 0.85]
         } else {
             [0.45, 0.72, 0.9, 0.68]
         };
-        for index in 0..count {
-            let seed = index as f32;
-            let unit_x = (seed * 127.1).sin().abs().fract();
-            let unit_y = (seed * 311.7 + 9.2).sin().abs().fract();
-            let phase =
-                (seed * 0.618 + simulation.elapsed_seconds * fall_speed / 8.0).rem_euclid(1.0);
-            let x = simulation.position.x - 6.0 + unit_x * 12.0 + wind.x * phase * 0.4;
-            let y = simulation.position.y - 5.0 + unit_y * 10.0 + wind.y * phase * 0.4;
-            let z = terrain_height(x, y) + 0.5 + (1.0 - phase) * 6.0;
-            let drift = if snow { 0.035 } else { 0.012 };
-            let start = Vec3::new(x, y, z);
-            let end = Vec3::new(
-                x + wind.x * drift,
-                y + wind.y * drift,
-                z - if snow { 0.045 } else { 0.22 },
-            );
-            writer.line(start, end, color);
+        let range = if snow {
+            RAIN_PARTICLE_COUNT..PRECIPITATION_PARTICLE_COUNT
+        } else {
+            0..RAIN_PARTICLE_COUNT
+        };
+        let segment_length = if snow { 0.045 } else { 0.22 };
+        for particle in &simulation.precipitation_particles[range] {
+            let end = particle.position + particle.velocity.normalized() * segment_length;
+            writer.line(particle.position, end, color);
         }
     }
 
@@ -1204,31 +1336,36 @@ fn render_scene(simulation: &Simulation, writer: &mut VertexWriter) {
         return;
     }
 
-    for (index, target) in WAYPOINTS.iter().enumerate() {
-        let color = if index < simulation.waypoint_index {
+    for (index, target) in DEFAULT_WAYPOINTS.iter().enumerate() {
+        let target = Vec3::new(target[0], target[1], target[2]);
+        let color = if index < simulation.waypoint_index() {
             [0.25, 0.95, 0.55, 1.0]
-        } else if index == simulation.waypoint_index {
+        } else if index == simulation.waypoint_index() {
             [1.0, 0.72, 0.18, 1.0]
         } else {
             [0.43, 0.58, 0.69, 1.0]
         };
         writer.line(
-            *target + Vec3::new(-0.45, 0.0, 0.0),
-            *target + Vec3::new(0.45, 0.0, 0.0),
+            target + Vec3::new(-0.45, 0.0, 0.0),
+            target + Vec3::new(0.45, 0.0, 0.0),
             color,
         );
         writer.line(
-            *target + Vec3::new(0.0, -0.45, 0.0),
-            *target + Vec3::new(0.0, 0.45, 0.0),
+            target + Vec3::new(0.0, -0.45, 0.0),
+            target + Vec3::new(0.0, 0.45, 0.0),
             color,
         );
         writer.line(
             Vec3::new(target.x, target.y, terrain_height(target.x, target.y)),
-            *target,
+            target,
             color,
         );
-        let next = WAYPOINTS[(index + 1) % WAYPOINTS.len()];
-        writer.line(*target, next, [0.35, 0.48, 0.57, 0.6]);
+        let next = DEFAULT_WAYPOINTS[(index + 1) % DEFAULT_WAYPOINTS.len()];
+        writer.line(
+            target,
+            Vec3::new(next[0], next[1], next[2]),
+            [0.35, 0.48, 0.57, 0.6],
+        );
     }
 }
 
@@ -1255,15 +1392,21 @@ mod tests {
         let mut simulation = Simulation::new();
         for _ in 0..120 * 45 {
             simulation.tick(FIXED_DT);
-            if simulation.waypoint_index > 0 {
+            if simulation.waypoint_index() > 0 {
                 break;
             }
         }
         assert!(
-            simulation.waypoint_index > 0,
+            simulation.waypoint_index() > 0,
             "drone did not reach first waypoint"
         );
-        assert!((simulation.position - WAYPOINTS[0]).length() < 0.45);
+        let first_waypoint = DEFAULT_WAYPOINTS[0];
+        assert!(
+            (simulation.position
+                - Vec3::new(first_waypoint[0], first_waypoint[1], first_waypoint[2]))
+            .length()
+                < 0.45
+        );
     }
 
     #[test]
@@ -1287,18 +1430,18 @@ mod tests {
         let mut simulation = Simulation::new();
         for _ in 0..120 * 180 {
             simulation.tick(FIXED_DT);
-            if simulation.waypoints_completed > WAYPOINTS.len() as u64 {
+            if simulation.waypoints_completed() > DEFAULT_WAYPOINTS.len() as u64 {
                 break;
             }
         }
-        assert!(simulation.waypoints_completed > WAYPOINTS.len() as u64,
+        assert!(simulation.waypoints_completed() > DEFAULT_WAYPOINTS.len() as u64,
             "drone did not complete a lap and return to waypoint 1: completed {}, index {}, position {:?}, speed {}, battery {}",
-            simulation.waypoints_completed,
-            simulation.waypoint_index,
+            simulation.waypoints_completed(),
+            simulation.waypoint_index(),
             simulation.position,
             simulation.velocity.length(),
             simulation.battery_wh);
-        assert_eq!(simulation.waypoint_index, 1);
+        assert_eq!(simulation.waypoint_index(), 1);
     }
 
     #[test]
@@ -1320,7 +1463,7 @@ mod tests {
     fn wind_tunnel_particles_form_six_inlet_waves_and_respond_to_rotor_wake() {
         let mut with_wake = Simulation::new();
         with_wake.select_scenario(Scenario::WindTunnel);
-        assert_eq!(with_wake.air_particles.len(), 384);
+        assert_eq!(with_wake.air_particles.len(), AIR_PARTICLE_COUNT);
         for wave in 1..AIR_PARTICLE_WAVE_COUNT {
             let prior = with_wake.air_particles[(wave - 1) * AIR_PARTICLES_PER_WAVE]
                 .position
@@ -1364,6 +1507,38 @@ mod tests {
     }
 
     #[test]
+    fn wind_tunnel_emits_world_space_particles_from_wind_and_each_rotor() {
+        let mut simulation = Simulation::new();
+        simulation.select_scenario(Scenario::WindTunnel);
+        simulation.position = Vec3::new(2.0, -1.0, 3.0);
+        simulation.attitude = Vec3::new(0.04, -0.06, 0.0);
+
+        let wind_particle = simulation.spawn_air_particle(0);
+        assert!((wind_particle.position - simulation.position).length() > 4.0);
+        assert_eq!(wind_particle.velocity, simulation.wind_velocity());
+
+        let arm_ends = [
+            Vec3::new(ARM_LENGTH, ARM_LENGTH, 0.0),
+            Vec3::new(ARM_LENGTH, -ARM_LENGTH, 0.0),
+            Vec3::new(-ARM_LENGTH, ARM_LENGTH, 0.0),
+            Vec3::new(-ARM_LENGTH, -ARM_LENGTH, 0.0),
+        ];
+        let axis = rotate(Vec3::new(0.0, 0.0, 1.0), simulation.attitude).normalized();
+        for (rotor_index, arm) in arm_ends.into_iter().enumerate() {
+            let particle_index = WIND_PARTICLE_COUNT + rotor_index * ROTOR_PARTICLES_PER_EMITTER;
+            let particle = simulation.spawn_air_particle(particle_index);
+            let rotor = simulation.position + rotate(arm, simulation.attitude);
+            let offset = particle.position - rotor;
+            let axial_offset = offset.dot(axis);
+            let radial_offset = (offset - axis * axial_offset).length();
+
+            assert!((axial_offset + 0.015).abs() < 0.0001);
+            assert!(radial_offset <= ROTOR_DIAMETER * 0.5);
+            assert!(particle.velocity.dot(axis) < -0.5);
+        }
+    }
+
+    #[test]
     fn tunnel_particles_are_carried_from_rotor_inflow_into_downwash() {
         let mut with_rotors = Simulation::new();
         with_rotors.select_scenario(Scenario::WindTunnel);
@@ -1376,8 +1551,10 @@ mod tests {
         let axis = rotate(Vec3::new(0.0, 0.0, 1.0), with_rotors.attitude).normalized();
         let radial = rotate(Vec3::new(1.0, 0.0, 0.0), with_rotors.attitude).normalized();
         let seed = rotor + axis * 0.2 + radial * 0.07;
+        let ambient_velocity = with_rotors.wind_velocity();
         for particle in with_rotors.air_particles.iter_mut() {
             particle.position = seed;
+            particle.velocity = ambient_velocity;
         }
         without_rotors.air_particles = with_rotors.air_particles;
 
@@ -1388,6 +1565,49 @@ mod tests {
         let rotor_displacement = (with_rotors.air_particles[0].position - seed).dot(axis);
         let ambient_displacement = (without_rotors.air_particles[0].position - seed).dot(axis);
         assert!(rotor_displacement < ambient_displacement - 0.3);
+        assert!(
+            (with_rotors.air_particles[0].position - rotor).dot(axis) < 0.0,
+            "tracer did not pass through the rotor disk into its downstream wake"
+        );
+        assert!(with_rotors.air_particles[0].velocity.dot(axis) < 0.0);
+        let particle = with_rotors.air_particles[0];
+        assert!([
+            particle.position.x,
+            particle.position.y,
+            particle.position.z,
+            particle.velocity.x,
+            particle.velocity.y,
+            particle.velocity.z,
+        ]
+        .iter()
+        .all(|value| value.is_finite()));
+    }
+
+    #[test]
+    fn tunnel_particles_keep_world_velocity_and_reset_it_at_the_inlet() {
+        let mut simulation = Simulation::new();
+        simulation.select_scenario(Scenario::WindTunnel);
+        let direction = simulation.wind_velocity().normalized();
+        let emitted = simulation.spawn_air_particle(0);
+        assert_eq!(emitted.velocity, simulation.wind_velocity());
+
+        simulation.air_particles[0].position = simulation.position + direction * 10.0;
+        assert!((simulation.air_particles[0].position - simulation.position).dot(direction) > 9.9);
+        simulation.update_air_particles(FIXED_DT);
+
+        let respawned = simulation.air_particles[0];
+        assert_eq!(respawned.velocity, simulation.wind_velocity());
+        assert!((respawned.position - simulation.position).dot(direction) < 0.0);
+        assert!([
+            respawned.position.x,
+            respawned.position.y,
+            respawned.position.z,
+            respawned.velocity.x,
+            respawned.velocity.y,
+            respawned.velocity.z,
+        ]
+        .iter()
+        .all(|value| value.is_finite()));
     }
 
     #[test]
@@ -1417,8 +1637,7 @@ mod tests {
         assert_eq!(writer.vertex_count, 0);
 
         simulation.airflow_visible = true;
-        simulation.rain_enabled = true;
-        simulation.snow_enabled = true;
+        simulation.set_weather(true, false, true);
         writer.vertex_count = 0;
         render_scene(&simulation, &mut writer);
         assert!(writer.vertex_count <= MAX_RENDER_VERTICES);
@@ -1508,14 +1727,36 @@ mod tests {
     }
 
     #[test]
-    fn rain_and_snow_add_animated_scene_particles() {
-        let mut clear = Simulation::new();
-        let clear_vertices = rendered_vertex_count(&clear);
-        clear.rain_enabled = true;
-        clear.snow_enabled = true;
-        clear.elapsed_seconds = 1.25;
-        let weather_vertices = rendered_vertex_count(&clear);
-        assert!(weather_vertices >= clear_vertices + 260);
+    fn rain_and_snow_particles_keep_world_space_trajectories() {
+        let mut simulation = Simulation::new();
+        simulation.wind_speed = 4.0;
+        let clear_vertices = rendered_vertex_count(&simulation);
+        simulation.set_weather(true, false, true);
+        let rain_before = simulation.precipitation_particles[0];
+        let snow_before = simulation.precipitation_particles[RAIN_PARTICLE_COUNT];
+        let weather_vertices = rendered_vertex_count(&simulation);
+        assert_eq!(
+            weather_vertices,
+            clear_vertices + PRECIPITATION_PARTICLE_COUNT * 2
+        );
+
+        simulation.position += Vec3::new(20.0, 0.0, 0.0);
+        simulation.update_precipitation_particles(FIXED_DT);
+        let rain_after = simulation.precipitation_particles[0];
+        let snow_after = simulation.precipitation_particles[RAIN_PARTICLE_COUNT];
+
+        assert!(
+            (rain_after.position - (rain_before.position + rain_before.velocity * FIXED_DT))
+                .length()
+                < 0.0001
+        );
+        assert!(
+            (snow_after.position - (snow_before.position + snow_before.velocity * FIXED_DT))
+                .length()
+                < 0.0001
+        );
+        assert!((rain_after.position - rain_before.position).length() < 1.0);
+        assert!((snow_after.position - snow_before.position).length() < 1.0);
     }
 
     #[test]

@@ -141,6 +141,13 @@ respected.
   sensor faults, or energy use where relevant; it must not silently score
   unavailable information.
 
+The current waypoint-flight prototype implements the sensor sample contract
+and an onboard program boundary in the isolated `firmware/` crate. Its
+simulator adapter currently supplies ideal, valid IMU, navigation, and
+barometer samples. Noise, latency, dropout, and environmental interference
+are planned sensor-model work; the ideal adapter must not be mistaken for a
+completed sensor simulation.
+
 ## Implementation staging
 
 The first waypoint-flight slice should use IMU, GNSS, barometer, and a
