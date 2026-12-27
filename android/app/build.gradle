@@ -6,6 +6,8 @@ def signingStore = System.getenv("ANDROID_KEYSTORE_FILE")
 def signingPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
 def signingAlias = System.getenv("ANDROID_KEY_ALIAS")
 def keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+def runNumber = System.getenv("GITHUB_RUN_NUMBER")?.toInteger() ?: 1
+def buildSha = System.getenv("GITHUB_SHA")
 
 android {
     namespace "com.dronesimulator.app"
@@ -15,8 +17,8 @@ android {
         applicationId "com.dronesimulator.app"
         minSdk 31
         targetSdk 35
-        versionCode (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
-        versionName System.getenv("GITHUB_SHA")?.take(7) ?: "local"
+        versionCode runNumber
+        versionName buildSha ? buildSha.take(7) : "local"
     }
 
     signingConfigs {
