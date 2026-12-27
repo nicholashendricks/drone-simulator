@@ -148,6 +148,17 @@ barometer samples. Noise, latency, dropout, and environmental interference
 are planned sensor-model work; the ideal adapter must not be mistaken for a
 completed sensor simulation.
 
+The selectable tracked-vehicle prototype exposes GPS world coordinates, a
+forward 70-degree LiDAR scan against the course columns, a center-ray depth
+estimate against the course terrain and columns, and a forward thermal
+detection of a designated 45°C course target. These are deterministic
+geometric estimates, not point clouds, depth images, camera frames, or a
+material-temperature simulation. The readings are UI telemetry only and are
+not currently supplied to the onboard firmware. No detection is reported
+outside the thermal detector's field of view. Maximum LiDAR and depth ranges
+mean no return; the wind-tunnel scene currently has no ground-vehicle
+obstacle-return model.
+
 ## Implementation staging
 
 The first waypoint-flight slice should use IMU, GNSS, barometer, and a

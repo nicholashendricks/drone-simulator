@@ -301,6 +301,14 @@ def generate_level():
         metallic=0.08,
         roughness=0.84,
     )
+    heat_beacon_material = builder.add_material(
+        "Thermal test target beacon",
+        [1.0, 0.24, 0.035, 1],
+        png_data_uri(16, 16, lambda x, y: (245, 78 + (x + y) % 20, 18)),
+        metallic=0.12,
+        roughness=0.3,
+        emissive=[0.9, 0.11, 0.01],
+    )
 
     triangles = []
     for x in range(-6, 17):
@@ -313,9 +321,13 @@ def generate_level():
     builder.triangle_mesh(triangles, ground_material, uv_scale=0.35)
 
     columns = ((4.8, -1.6, 0.35, 2.8), (8.8, 1.6, 0.35, 3.1), (11.0, -2.5, 0.4, 2.2))
-    for x, y, radius, height in columns:
+    for index, (x, y, radius, height) in enumerate(columns):
         base_z = hill(x, y)
         builder.add_cylinder(x, y, base_z, radius, height, column_material)
+        if index == len(columns) - 1:
+            builder.add_cylinder(
+                x, y, base_z + height, radius * 0.48, 0.14, heat_beacon_material, segments=16,
+            )
     builder.finish(
         [{"mesh": 0, "name": "Hilly waypoint course with concrete columns"}],
         extras={
@@ -458,9 +470,85 @@ def generate_drone():
     )
 
 
+def generate_tracked_vehicle():
+    builder = GltfBuilder("tracked-vehicle")
+    armor = builder.add_material(
+        "Olive protective armor",
+        [0.35, 0.43, 0.22, 1],
+        png_data_uri(16, 16, lambda x, y: (82 + (x * 5 + y * 3) % 18, 101 + (x * 3 + y * 7) % 20, 49 + (x * 2 + y * 5) % 16)),
+        metallic=0.42,
+        roughness=0.76,
+    )
+    track = builder.add_material(
+        "Continuous rubber tracks",
+        [0.12, 0.15, 0.14, 1],
+        png_data_uri(16, 16, lambda x, y: (35 + (x + y) % 8, 40 + (x + y) % 8, 37 + (x + y) % 8)),
+        metallic=0.08,
+        roughness=0.94,
+    )
+    sensor = builder.add_material(
+        "Depth and thermal sensor glass",
+        [0.16, 0.68, 0.77, 1],
+        png_data_uri(16, 16, lambda x, y: (37, 178 + (x + y) % 20, 198 + (x + y) % 22)),
+        metallic=0.24,
+        roughness=0.28,
+        emissive=[0.04, 0.2, 0.23],
+    )
+    detail = builder.add_material(
+        "Chassis details",
+        [0.62, 0.65, 0.52, 1],
+        png_data_uri(16, 16, lambda x, y: (130 + (x + y) % 16, 136 + (x + y) % 16, 113 + (x + y) % 16)),
+        metallic=0.48,
+        roughness=0.62,
+    )
+
+    builder.add_box((0, 0, 0.02), (0.86, 0.52, 0.32), armor)
+    builder.add_box((-0.02, 0, 0.205), (0.48, 0.42, 0.12), detail)
+    builder.add_box((0.12, 0, 0.305), (0.42, 0.34, 0.12), armor)
+    builder.add_box((0.405, 0, 0.28), (0.075, 0.13, 0.07), sensor)
+    for side in (-1, 1):
+        y = side * 0.31
+        builder.add_box((0, y, -0.02), (0.94, 0.16, 0.32), track)
+        for x in (-0.34, -0.11, 0.12, 0.35):
+            builder.add_box((x, y + side * 0.083, -0.14), (0.14, 0.035, 0.14), detail)
+        for x in (-0.38, -0.28, -0.18, -0.08, 0.02, 0.12, 0.22, 0.32, 0.42):
+            builder.add_box((x, y + side * 0.083, 0.005), (0.055, 0.018, 0.22), detail)
+    builder.finish(
+        [
+            {"mesh": 0, "name": "Generic tracked inspection vehicle"},
+            {
+                "camera": 0,
+                "name": "Forward RGB and depth camera",
+                "translation": [0.46, 0.0, 0.34],
+                "rotation": [0.5, -0.5, -0.5, 0.5],
+            },
+        ],
+        extras={
+            "assetType": "tracked-ground-vehicle",
+            "productClass": "generic-simulated-prototype",
+            "massKg": 18.0,
+            "coordinateSystem": "right-handed; X forward, Y right, Z up",
+            "dimensionsMeters": [1.02, 0.78, 0.56],
+            "sensors": ["gps", "lidar", "rgb-depth-camera", "thermal-imager"],
+            "prototypeGeometry": True,
+        },
+        cameras=[{
+            "name": "Forward RGB and depth camera",
+            "type": "perspective",
+            "perspective": {
+                "aspectRatio": 1.777778,
+                "yfov": 1.047198,
+                "znear": 0.08,
+                "zfar": 40.0,
+            },
+        }],
+    )
+
+
 if __name__ == "__main__":
     ASSET_DIR.mkdir(parents=True, exist_ok=True)
     generate_level()
     generate_wind_tunnel()
     generate_drone()
-    print("Generated bundled hill-course, wind-tunnel, and quadcopter glTF assets")
+    generate_tracked_vehicle()
+    print("Generated bundled hill-course, wind-tunnel, quadcopter, and tracked vehicle glTF assets")

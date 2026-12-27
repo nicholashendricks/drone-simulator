@@ -1,4 +1,4 @@
-const CACHE_NAME = "drone-simulator-shell-v19";
+const CACHE_NAME = "drone-simulator-shell-v20";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -13,6 +13,7 @@ const APP_SHELL = [
   "./assets/quadcopter.gltf",
   "./assets/quadcopter.glb",
   "./assets/quadcopter-preview.html",
+  "./assets/tracked-vehicle.gltf",
 ];
 
 self.addEventListener("install", (event) => {

@@ -42,8 +42,12 @@ async function start() {
       renderer.loadGltf("./assets/hill-course.gltf", "world"),
       renderer.loadGltf("./assets/wind-tunnel.gltf", "wind-tunnel"),
       renderer.loadGltf("./assets/quadcopter.gltf", "drone"),
+      renderer.loadGltf("./assets/tracked-vehicle.gltf", "tracked"),
     ]);
     renderer.setScenario($("level-select").value);
+    renderer.setVehicleType($("vehicle-select").value);
+    updateVehicleDisplay();
+    syncFlightMode();
     startupMessage.classList.add("hidden");
     runtimeStatus.textContent = "WEBGPU · GLTF ASSETS READY";
   } catch (error) {
@@ -74,6 +78,7 @@ function registerServiceWorker() {
 
 function bindControls() {
   $("level-select").addEventListener("change", selectLevel);
+  $("vehicle-select").addEventListener("change", selectVehicleType);
   $("pause-button").addEventListener("click", togglePause);
   $("autonomy-button").addEventListener("click", toggleAutonomy);
   $("reset-button").addEventListener("click", resetSimulation);
@@ -118,7 +123,14 @@ function bindControls() {
     applyVisualizations();
     updateFlowVisualizationNote();
   });
-  $("fly-mode-button").addEventListener("click", toggleAutonomy);
+  $("fly-mode-button").addEventListener("click", () => {
+    if ($("vehicle-select").value === "tracked") {
+      renderer?.setFirstPerson(!renderer.firstPerson);
+      syncFlightMode();
+    } else {
+      toggleAutonomy();
+    }
+  });
   $("world-settings-button").addEventListener("click", () => {
     $("world-card").scrollIntoView({ behavior: "smooth", block: "center" });
   });
@@ -136,7 +148,7 @@ function bindControls() {
   window.addEventListener("keydown", (event) => {
     keys.add(event.code);
     if (event.repeat) return;
-    if (event.code === "KeyG") toggleAutonomy();
+    if (event.code === "KeyG" && $("vehicle-select").value !== "tracked") toggleAutonomy();
     if (event.code === "Space") {
       event.preventDefault();
       togglePause();
@@ -168,7 +180,65 @@ function selectLevel() {
   updateTelemetry();
 }
 
+function selectVehicleType() {
+  if (!wasm) return;
+  const tracked = $("vehicle-select").value === "tracked";
+  wasm.sim_set_vehicle_type(tracked ? 1 : 0);
+  renderer?.setVehicleType($("vehicle-select").value);
+  updateVehicleDisplay();
+  resetTouchSticks();
+  syncFlightMode();
+  updateMissionDisplay();
+  updateTelemetry();
+}
+
+function updateVehicleDisplay() {
+  const tracked = $("vehicle-select").value === "tracked";
+  $("vehicle-name").textContent = tracked ? "Tracked vehicle" : "Quadcopter";
+  $("prototype-note").textContent = tracked
+    ? "Generic tracked-vehicle prototype. Differential-drive physics and sensor returns are simplified estimates, not validated hardware models."
+    : "Prototype flight model. Component values are generic estimates, not verified product specifications.";
+  $("vehicle-components").innerHTML = tracked
+    ? `<div class="part-row"><span class="part-icon">T</span><div><strong>Continuous tracks</strong><small>Differential drive · 18 kg estimate</small></div><span class="part-count">2</span></div>
+      <div class="part-row"><span class="part-icon">G</span><div><strong>GPS receiver</strong><small>Position estimate · world coordinates</small></div><span class="part-count">1</span></div>
+      <div class="part-row"><span class="part-icon">L</span><div><strong>LiDAR</strong><small>Forward 70° obstacle scan</small></div><span class="part-count">1</span></div>
+      <div class="part-row"><span class="part-icon">D</span><div><strong>RGB + depth camera</strong><small>Forward view · center-ray depth</small></div><span class="part-count">1</span></div>
+      <div class="part-row"><span class="part-icon">H</span><div><strong>Thermal imager</strong><small>Forward heat-signature detector</small></div><span class="part-count">1</span></div>`
+    : `<div class="part-row"><span class="part-icon">F</span><div><strong>X-frame</strong><small>0.36 m arm span</small></div><span class="part-count">1</span></div>
+      <div class="part-row"><span class="part-icon">M</span><div><strong>Electric motor</strong><small>Generic · 8,500 RPM</small></div><span class="part-count">4</span></div>
+      <div class="part-row"><span class="part-icon">R</span><div><strong>Rotor</strong><small>0.127 m diameter</small></div><span class="part-count">4</span></div>
+      <div class="part-row"><span class="part-icon">B</span><div><strong>Battery</strong><small>100 Wh · prototype</small></div><span class="part-count">1</span></div>`;
+  $("flight-data-title").textContent = tracked ? "Vehicle data" : "Flight data";
+  $("altitude-label").textContent = tracked ? "ELEVATION" : "ALTITUDE";
+  $("speed-label").textContent = tracked ? "GROUND SPEED" : "AIRSPEED";
+  $("time-label").textContent = tracked ? "DRIVE TIME" : "FLIGHT TIME";
+  $("motor-card").classList.toggle("hidden", tracked);
+  $("vehicle-sensors").classList.toggle("hidden", !tracked);
+  $("right-stick-control").classList.toggle("hidden", tracked);
+  $("left-stick-instructions").textContent = tracked ? "FORWARD · REVERSE · STEER" : "FORWARD · LATERAL";
+  $("left-stick-base").setAttribute(
+    "aria-label",
+    tracked ? "Left stick: forward, reverse, and differential steering" : "Left stick: forward, backward, and lateral movement",
+  );
+  $("axis-x").innerHTML = tracked ? "<b>X</b> DRIVE" : "<b>X</b> FORWARD";
+  $("axis-y").innerHTML = tracked ? "<b>Y</b> STEER" : "<b>Y</b> RIGHT";
+  $("axis-z").classList.toggle("hidden", tracked);
+}
+
 function updateMissionDisplay() {
+  if ($("vehicle-select").value === "tracked") {
+    $("mission-title").textContent = "Field driving";
+    $("mission-objective").textContent = "Drive the tracked vehicle";
+    $("mission-detail").textContent = "W/S drive forward and reverse; A/D steer. Mobile controls use the left stick. Sensors report prototype returns only.";
+    $("waypoint-progress").textContent = "MANUAL";
+    $("target-coordinates").classList.add("hidden");
+    $("flow-visualization-controls").classList.toggle("hidden", $("level-select").value !== "wind-tunnel");
+    $("autonomy-button").disabled = true;
+    $("autonomy-button").textContent = "Manual track drive";
+    $("world-note").textContent = "Wind and weather controls remain available; track drive uses differential steering on the terrain.";
+    updateFlowVisualizationNote();
+    return;
+  }
   const tunnel = $("level-select").value === "wind-tunnel";
   $("mission-title").textContent = tunnel ? "Wind tunnel" : "Hill course";
   $("mission-objective").textContent = tunnel
@@ -328,7 +398,7 @@ function togglePause() {
 }
 
 function toggleAutonomy() {
-  if (!wasm || $("level-select").value === "wind-tunnel") return;
+  if (!wasm || $("level-select").value === "wind-tunnel" || $("vehicle-select").value === "tracked") return;
   const enabled = wasm.sim_autonomy_enabled() === 0;
   wasm.sim_set_autonomy_enabled(Number(enabled));
   syncFlightMode();
@@ -339,6 +409,18 @@ function syncFlightMode() {
   if (!wasm) return;
   const autonomous = wasm.sim_autonomy_enabled() !== 0;
   const tunnel = $("level-select").value === "wind-tunnel";
+  const tracked = $("vehicle-select").value === "tracked";
+  if (tracked) {
+    $("autonomy-button").disabled = true;
+    $("autonomy-button").textContent = "Manual track drive";
+    $("fly-mode-button").classList.remove("hidden");
+    $("fly-mode-button").textContent = renderer?.firstPerson ? "Orbit camera" : "Onboard camera";
+    $("mode-chip").textContent = renderer?.firstPerson ? "TRACKED · ONBOARD CAMERA" : "TRACKED · MANUAL DRIVE";
+    $("mobile-sticks").classList.add("active");
+    renderer?.setFirstPerson(Boolean(renderer?.firstPerson));
+    $("input-hint").textContent = "Drive with W/S and steer with A/D. Gamepad: left stick drives and steers. The mobile left stick drives and steers.";
+    return;
+  }
   if (tunnel) {
     $("autonomy-button").disabled = true;
     $("autonomy-button").textContent = "Stationary hold";
@@ -448,6 +530,7 @@ function resetTouchSticks() {
 
 function resetSimulation() {
   wasm?.sim_reset();
+  if ($("vehicle-select").value === "tracked") wasm?.sim_set_vehicle_type(1);
   paused = false;
   worldChanges.length = 0;
   resetTouchSticks();
@@ -471,6 +554,19 @@ function updateManualControls() {
   const gamepadTogglePressed = gamepad?.buttons[0]?.pressed ?? false;
   if (gamepadTogglePressed && !gamepadToggleWasPressed) toggleAutonomy();
   gamepadToggleWasPressed = gamepadTogglePressed;
+  if ($("vehicle-select").value === "tracked") {
+    let steering = axisFromKeys("KeyD", "KeyA");
+    let throttle = axisFromKeys("KeyW", "KeyS");
+    if (touchFlight.leftActive) {
+      steering = touchFlight.leftX;
+      throttle = -touchFlight.leftY;
+    } else if (gamepad) {
+      steering = deadzone(gamepad.axes[0] ?? 0);
+      throttle = -deadzone(gamepad.axes[1] ?? 0);
+    }
+    wasm.sim_set_controls(0, 0, steering, throttle);
+    return;
+  }
   if (wasm.sim_autonomy_enabled() !== 0) return;
 
   let roll = axisFromKeys("KeyD", "KeyA");
@@ -544,6 +640,20 @@ function updateTelemetry() {
   $("battery").innerHTML = `${battery.toFixed(1)} <small>Wh</small>`;
   $("flight-time").textContent = `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
   $("position-readout").textContent = `Position ${x.toFixed(2)}, ${y.toFixed(2)}, ${z.toFixed(2)} m`;
+  if ($("vehicle-select").value === "tracked") {
+    $("gps-position").textContent = `${x.toFixed(2)}, ${y.toFixed(2)} m`;
+    const lidarRange = wasm.sim_lidar_range();
+    const depthRange = wasm.sim_depth_range();
+    $("lidar-range").textContent = lidarRange >= 20 ? "No return >20 m" : `${lidarRange.toFixed(2)} m`;
+    $("depth-range").textContent = depthRange >= 40 ? "No return >40 m" : `${depthRange.toFixed(2)} m`;
+    $("heat-detection").textContent = wasm.sim_heat_detected() !== 0
+      ? `${wasm.sim_heat_range().toFixed(1)} m · ${wasm.sim_heat_temperature_celsius().toFixed(0)}°C`
+      : "No detection";
+    $("waypoint-progress").textContent = "MANUAL";
+    $("objective-status").textContent = "Tracked vehicle · manual drive";
+    $("objective-dot").classList.remove("complete");
+    return;
+  }
   const waypointIndex = wasm.sim_waypoint_index();
   const waypointCount = wasm.sim_waypoint_count();
   const lapsCompleted = wasm.sim_waypoint_lap_count();
@@ -576,6 +686,7 @@ function saveRun() {
   const result = {
     savedAt: new Date().toISOString(),
     scenario: $("level-select").value,
+    vehicleType: $("vehicle-select").value,
     waypointCount: wasm.sim_waypoint_count(),
     waypointIndex: wasm.sim_waypoint_index(),
     waypointsCompleted: wasm.sim_waypoints_completed(),

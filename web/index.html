@@ -21,6 +21,11 @@
             <option value="hill-course">Hill Course</option>
             <option value="wind-tunnel">Wind Tunnel</option>
           </select>
+          <label class="visually-hidden" for="vehicle-select">Vehicle type</label>
+          <select id="vehicle-select" aria-label="Select vehicle type">
+            <option value="quadcopter">Quadcopter</option>
+            <option value="tracked">Tracked vehicle</option>
+          </select>
         </div>
         <button id="pause-button" class="button button-muted">Pause</button>
       </header>
@@ -30,18 +35,19 @@
           <div class="section-heading">
             <div>
               <p class="eyebrow">ASSEMBLY</p>
-              <h1>Quadcopter</h1>
+              <h1 id="vehicle-name">Quadcopter</h1>
             </div>
             <span class="status-pill">READY</span>
           </div>
 
-          <div class="prototype-note">
+          <div id="prototype-note" class="prototype-note">
             Prototype flight model. Component values are generic estimates,
             not verified product specifications.
           </div>
 
           <section class="card">
-            <h2>Parts</h2>
+            <h2>Vehicle equipment</h2>
+            <div id="vehicle-components">
             <div class="part-row">
               <span class="part-icon">F</span>
               <div><strong>X-frame</strong><small>0.36 m arm span</small></div>
@@ -61,6 +67,7 @@
               <span class="part-icon">B</span>
               <div><strong>Battery</strong><small>100 Wh · prototype</small></div>
               <span class="part-count">1</span>
+            </div>
             </div>
           </section>
 
@@ -172,9 +179,9 @@
                 <div id="left-stick-base" class="stick-base" aria-label="Left stick: forward, backward, and lateral movement">
                   <div id="left-stick-knob" class="stick-knob"></div>
                 </div>
-                <small>FORWARD · LATERAL</small>
+                <small id="left-stick-instructions">FORWARD · LATERAL</small>
               </div>
-              <div class="stick-control">
+              <div id="right-stick-control" class="stick-control">
                 <span class="stick-title">RIGHT STICK</span>
                 <div id="right-stick-base" class="stick-base" aria-label="Right stick: altitude and yaw">
                   <div id="right-stick-knob" class="stick-knob"></div>
@@ -184,9 +191,9 @@
             </div>
           </div>
           <div class="viewport-bottom-left">
-            <span class="axis-key"><b>X</b> FORWARD</span>
-            <span class="axis-key"><b>Y</b> RIGHT</span>
-            <span class="axis-key"><b>Z</b> UP</span>
+            <span id="axis-x" class="axis-key"><b>X</b> FORWARD</span>
+            <span id="axis-y" class="axis-key"><b>Y</b> RIGHT</span>
+            <span id="axis-z" class="axis-key"><b>Z</b> UP</span>
           </div>
           <div class="viewport-help">Drag to orbit · Scroll, pinch, or use buttons to zoom</div>
           <div class="viewport-zoom-controls" role="group" aria-label="Camera zoom">
@@ -198,21 +205,29 @@
 
         <aside class="telemetry-panel">
           <p class="eyebrow">LIVE TELEMETRY</p>
-          <h2>Flight data</h2>
+          <h2 id="flight-data-title">Flight data</h2>
 
           <div class="metric-grid">
-            <div class="metric"><span>ALTITUDE</span><strong id="altitude">0.18 <small>m</small></strong></div>
-            <div class="metric"><span>AIRSPEED</span><strong id="airspeed">0.00 <small>m/s</small></strong></div>
+            <div class="metric"><span id="altitude-label">ALTITUDE</span><strong id="altitude">0.18 <small>m</small></strong></div>
+            <div class="metric"><span id="speed-label">AIRSPEED</span><strong id="airspeed">0.00 <small>m/s</small></strong></div>
             <div class="metric"><span>BATTERY</span><strong id="battery">100 <small>Wh</small></strong></div>
-            <div class="metric"><span>FLIGHT TIME</span><strong id="flight-time">0:00</strong></div>
+            <div class="metric"><span id="time-label">FLIGHT TIME</span><strong id="flight-time">0:00</strong></div>
           </div>
 
-          <section class="card motor-card">
+          <section id="motor-card" class="card motor-card">
             <h3>Motor RPM</h3>
             <div class="motor-row"><span>Front left</span><strong id="rpm-0">0</strong></div>
             <div class="motor-row"><span>Front right</span><strong id="rpm-1">0</strong></div>
             <div class="motor-row"><span>Rear left</span><strong id="rpm-2">0</strong></div>
             <div class="motor-row"><span>Rear right</span><strong id="rpm-3">0</strong></div>
+          </section>
+
+          <section id="vehicle-sensors" class="card hidden">
+            <h3>Prototype sensor returns</h3>
+            <div class="motor-row"><span>GPS position</span><strong id="gps-position">0.00, 0.00 m</strong></div>
+            <div class="motor-row"><span>LiDAR · 70°</span><strong id="lidar-range">No return &gt;20 m</strong></div>
+            <div class="motor-row"><span>Depth camera · center</span><strong id="depth-range">No return &gt;40 m</strong></div>
+            <div class="motor-row"><span>Thermal target</span><strong id="heat-detection">No detection</strong></div>
           </section>
 
           <section class="objective-status">

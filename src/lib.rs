@@ -164,6 +164,27 @@ enum Scenario {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum VehicleType {
+    #[default]
+    Quadcopter,
+    Tracked,
+}
+
+impl VehicleType {
+    fn from_id(id: u32) -> Self {
+        if id == 1 {
+            Self::Tracked
+        } else {
+            Self::Quadcopter
+        }
+    }
+
+    fn id(self) -> u32 {
+        u32::from(self == Self::Tracked)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum FlowVisualization {
     #[default]
     Particles,
@@ -243,6 +264,7 @@ impl Default for Controls {
 #[derive(Clone, Copy, Debug)]
 struct Simulation {
     scenario: Scenario,
+    vehicle_type: VehicleType,
     position: Vec3,
     velocity: Vec3,
     attitude: Vec3,
@@ -271,6 +293,7 @@ impl Simulation {
     const fn new() -> Self {
         Self {
             scenario: Scenario::HillCourse,
+            vehicle_type: VehicleType::Quadcopter,
             position: Vec3::new(0.0, 0.0, 0.23),
             velocity: Vec3::ZERO,
             attitude: Vec3::ZERO,
@@ -307,9 +330,9 @@ impl Simulation {
 
     fn select_scenario(&mut self, scenario: Scenario) {
         self.scenario = scenario;
-        self.position = match scenario {
-            Scenario::HillCourse => Vec3::new(0.0, 0.0, 0.23),
-            Scenario::WindTunnel => Vec3::new(0.0, 0.0, 1.65),
+        self.position = match (scenario, self.vehicle_type) {
+            (Scenario::WindTunnel, VehicleType::Quadcopter) => Vec3::new(0.0, 0.0, 1.65),
+            _ => Vec3::new(0.0, 0.0, terrain_height(0.0, 0.0) + 0.18),
         };
         self.velocity = Vec3::ZERO;
         self.attitude = Vec3::ZERO;
@@ -525,8 +548,12 @@ impl Simulation {
     }
 
     fn step(&mut self, dt: f32) {
-        if self.scenario == Scenario::WindTunnel {
+        if self.scenario == Scenario::WindTunnel && self.vehicle_type == VehicleType::Quadcopter {
             self.step_wind_tunnel(dt);
+            return;
+        }
+        if self.vehicle_type == VehicleType::Tracked {
+            self.step_tracked_vehicle(dt);
             return;
         }
 
@@ -630,6 +657,87 @@ impl Simulation {
             (self.battery_wh - power_watts * dt / 3600.0).clamp(0.0, BATTERY_CAPACITY_WH);
         self.elapsed_seconds += dt;
         self.update_precipitation_particles(dt);
+    }
+
+    fn select_vehicle_type(&mut self, vehicle_type: VehicleType) {
+        if self.vehicle_type == vehicle_type {
+            return;
+        }
+        self.vehicle_type = vehicle_type;
+        self.position = Vec3::new(0.0, 0.0, terrain_height(0.0, 0.0) + 0.18);
+        self.velocity = Vec3::ZERO;
+        self.attitude = Vec3::ZERO;
+        self.angular_velocity = Vec3::ZERO;
+        self.controls = Controls::default();
+        self.motor_rpm = [0.0; 4];
+        self.onboard.reset();
+        self.battery_wh = BATTERY_CAPACITY_WH;
+        self.accumulator = 0.0;
+        self.elapsed_seconds = 0.0;
+        self.autonomy_enabled = vehicle_type == VehicleType::Quadcopter;
+    }
+
+    fn step_tracked_vehicle(&mut self, dt: f32) {
+        let throttle = if self.battery_wh > 0.0 {
+            self.controls.throttle.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
+        let steering = self.controls.yaw.clamp(-1.0, 1.0);
+        let forward_speed =
+            self.velocity.x * self.attitude.z.cos() + self.velocity.y * self.attitude.z.sin();
+        let target_speed = throttle * 3.5;
+        let speed_response = (dt * 2.4).clamp(0.0, 1.0);
+        let next_speed = forward_speed + (target_speed - forward_speed) * speed_response;
+        let yaw_rate = steering * (0.25 + next_speed.abs() * 0.42) * next_speed.signum();
+        self.attitude.z += yaw_rate * dt;
+        self.velocity = Vec3::new(
+            next_speed * self.attitude.z.cos(),
+            next_speed * self.attitude.z.sin(),
+            0.0,
+        );
+        self.position.x += self.velocity.x * dt;
+        self.position.y += self.velocity.y * dt;
+        self.position.z = terrain_height(self.position.x, self.position.y) + 0.18;
+        self.resolve_column_collisions();
+        self.battery_wh = (self.battery_wh - (4.0 + throttle.abs() * 28.0) * dt / 3600.0)
+            .clamp(0.0, BATTERY_CAPACITY_WH);
+        self.elapsed_seconds += dt;
+        self.update_precipitation_particles(dt);
+    }
+
+    fn lidar_range(&self) -> f32 {
+        if self.scenario == Scenario::WindTunnel {
+            20.0
+        } else {
+            raycast_columns(self.position, self.attitude.z, 70.0_f32.to_radians(), 20.0)
+        }
+    }
+
+    fn depth_range(&self) -> f32 {
+        if self.scenario == Scenario::WindTunnel {
+            40.0
+        } else {
+            raycast_columns(self.position, self.attitude.z, 0.0, 40.0)
+        }
+    }
+
+    fn heat_target_range(&self) -> f32 {
+        if self.scenario == Scenario::WindTunnel {
+            return 0.0;
+        }
+        let target = Vec3::new(11.0, -2.5, terrain_height(11.0, -2.5));
+        let offset = target - self.position;
+        let bearing = offset.y.atan2(offset.x);
+        let relative_bearing = (bearing - self.attitude.z + core::f32::consts::PI)
+            .rem_euclid(core::f32::consts::TAU)
+            - core::f32::consts::PI;
+        let range = (offset.x * offset.x + offset.y * offset.y).sqrt();
+        if range <= 20.0 && relative_bearing.abs() <= 35.0_f32.to_radians() {
+            range
+        } else {
+            0.0
+        }
     }
 
     fn step_wind_tunnel(&mut self, dt: f32) {
@@ -819,6 +927,36 @@ fn terrain_height(x: f32, y: f32) -> f32 {
     hill(1.8, 3.5, 1.5, 4.5) + hill(5.8, -2.8, 1.2, 5.0) + hill(10.0, 3.7, 1.7, 3.5)
 }
 
+fn raycast_columns(position: Vec3, yaw: f32, field_of_view: f32, max_range: f32) -> f32 {
+    let ray_count = if field_of_view == 0.0 { 1 } else { 31 };
+    let sensor_height = position.z + 0.34;
+    for step in 1..=(max_range * 20.0) as u32 {
+        let distance = step as f32 * 0.05;
+        for ray in 0..ray_count {
+            let offset = if ray_count == 1 {
+                0.0
+            } else {
+                (ray as f32 / (ray_count - 1) as f32 - 0.5) * field_of_view
+            };
+            let angle = yaw + offset;
+            let x = position.x + angle.cos() * distance;
+            let y = position.y + angle.sin() * distance;
+            if terrain_height(x, y) >= sensor_height {
+                return distance;
+            }
+            if COLUMNS.iter().any(|(column_x, column_y, radius, height)| {
+                let ground = terrain_height(*column_x, *column_y);
+                sensor_height >= ground
+                    && sensor_height <= ground + height
+                    && (x - column_x).powi(2) + (y - column_y).powi(2) <= (radius + 0.04).powi(2)
+            }) {
+                return distance;
+            }
+        }
+    }
+    max_range
+}
+
 fn rotate(vector: Vec3, attitude: Vec3) -> Vec3 {
     let (sin_x, cos_x) = attitude.x.sin_cos();
     let (sin_y, cos_y) = attitude.y.sin_cos();
@@ -863,7 +1001,28 @@ pub extern "C" fn sim_reset() {
 
 #[no_mangle]
 pub extern "C" fn sim_set_scenario(scenario_id: u32) {
-    with_simulation(|simulation| simulation.select_scenario(Scenario::from_id(scenario_id)));
+    with_simulation(|simulation| {
+        simulation.select_scenario(Scenario::from_id(scenario_id));
+        if simulation.vehicle_type == VehicleType::Tracked {
+            simulation.autonomy_enabled = false;
+        }
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn sim_set_vehicle_type(vehicle_type_id: u32) {
+    with_simulation(|simulation| {
+        let scenario = simulation.scenario;
+        simulation.select_vehicle_type(VehicleType::from_id(vehicle_type_id));
+        if simulation.vehicle_type == VehicleType::Quadcopter && scenario == Scenario::WindTunnel {
+            simulation.select_scenario(scenario);
+        }
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn sim_vehicle_type() -> u32 {
+    with_simulation(|simulation| simulation.vehicle_type.id())
 }
 
 #[no_mangle]
@@ -989,6 +1148,37 @@ pub extern "C" fn sim_motor_rpm(index: u32) -> f32 {
             .get(index as usize)
             .copied()
             .unwrap_or(0.0)
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_lidar_range() -> f32 {
+    with_simulation(|simulation| simulation.lidar_range())
+}
+
+#[no_mangle]
+pub extern "C" fn sim_depth_range() -> f32 {
+    with_simulation(|simulation| simulation.depth_range())
+}
+
+#[no_mangle]
+pub extern "C" fn sim_heat_detected() -> u32 {
+    with_simulation(|simulation| u32::from(simulation.heat_target_range() > 0.0))
+}
+
+#[no_mangle]
+pub extern "C" fn sim_heat_range() -> f32 {
+    with_simulation(|simulation| simulation.heat_target_range())
+}
+
+#[no_mangle]
+pub extern "C" fn sim_heat_temperature_celsius() -> f32 {
+    with_simulation(|simulation| {
+        if simulation.heat_target_range() > 0.0 {
+            45.0
+        } else {
+            0.0
+        }
     })
 }
 
@@ -1200,7 +1390,9 @@ fn draw_velocity_arrow(writer: &mut VertexWriter, start: Vec3, velocity: Vec3, a
 }
 
 fn render_scene(simulation: &Simulation, writer: &mut VertexWriter) {
-    if simulation.airflow_visible || simulation.rotor_wake_visible {
+    if simulation.vehicle_type == VehicleType::Quadcopter
+        && (simulation.airflow_visible || simulation.rotor_wake_visible)
+    {
         render_airflow(simulation, writer);
     }
     if simulation.rain_enabled {
@@ -1332,7 +1524,9 @@ fn render_scene(simulation: &Simulation, writer: &mut VertexWriter) {
         }
     }
 
-    if simulation.scenario == Scenario::WindTunnel {
+    if simulation.scenario == Scenario::WindTunnel
+        || simulation.vehicle_type == VehicleType::Tracked
+    {
         return;
     }
 
@@ -1416,6 +1610,62 @@ mod tests {
         simulation.tick(1.0);
         assert_eq!(simulation.position, Vec3::new(0.0, 0.0, 0.23));
         assert_eq!(simulation.elapsed_seconds, 0.0);
+    }
+
+    #[test]
+    fn tracked_vehicle_responds_to_forward_and_reverse_controls() {
+        let mut simulation = Simulation::new();
+        simulation.select_vehicle_type(VehicleType::Tracked);
+        simulation.controls.throttle = 1.0;
+        for _ in 0..120 {
+            simulation.step(FIXED_DT);
+        }
+        assert!(simulation.position.x > 1.0);
+        assert_eq!(
+            simulation.position.z,
+            terrain_height(simulation.position.x, simulation.position.y) + 0.18
+        );
+
+        simulation.controls.throttle = -1.0;
+        for _ in 0..240 {
+            simulation.step(FIXED_DT);
+        }
+        assert!(simulation.position.x < 2.0);
+    }
+
+    #[test]
+    fn tracked_vehicle_differential_steering_changes_heading() {
+        let mut simulation = Simulation::new();
+        simulation.select_vehicle_type(VehicleType::Tracked);
+        simulation.controls.throttle = 1.0;
+        simulation.controls.yaw = 1.0;
+        for _ in 0..120 {
+            simulation.step(FIXED_DT);
+        }
+        assert!(simulation.attitude.z > 0.1);
+        assert!(simulation.position.y > 0.1);
+    }
+
+    #[test]
+    fn tracked_vehicle_sensor_returns_are_bounded_and_heat_target_is_in_view() {
+        let mut simulation = Simulation::new();
+        simulation.select_vehicle_type(VehicleType::Tracked);
+        assert!((0.0..=20.0).contains(&simulation.lidar_range()));
+        assert!(simulation.lidar_range() < 5.0);
+        assert!((0.0..=40.0).contains(&simulation.depth_range()));
+        assert!(simulation.heat_target_range() > 0.0);
+        simulation.attitude.z = core::f32::consts::PI;
+        assert_eq!(simulation.heat_target_range(), 0.0);
+    }
+
+    #[test]
+    fn tracked_vehicle_does_not_detect_course_objects_in_the_wind_tunnel() {
+        let mut simulation = Simulation::new();
+        simulation.select_vehicle_type(VehicleType::Tracked);
+        simulation.select_scenario(Scenario::WindTunnel);
+        assert_eq!(simulation.lidar_range(), 20.0);
+        assert_eq!(simulation.depth_range(), 40.0);
+        assert_eq!(simulation.heat_target_range(), 0.0);
     }
 
     #[test]

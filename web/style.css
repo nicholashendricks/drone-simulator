@@ -24,7 +24,7 @@ button { font: inherit; }
 .brand { color: #f1f6fb; text-decoration: none; font-size: 13px; font-weight: 850; letter-spacing: .11em; }
 .brand span { color: var(--cyan); font-weight: 550; }
 .scenario-picker { color: #aebdcc; font-size: 10px; font-weight: 700; letter-spacing: .12em; display: flex; align-items: center; gap: 9px; }
-.scenario-picker select { max-width: min(42vw, 190px); padding: 7px 26px 7px 9px; border: 1px solid #344654; border-radius: 4px; background: #17232e; color: #dce7ef; font: inherit; font-size: 9px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+.scenario-picker select { max-width: min(38vw, 190px); padding: 7px 26px 7px 9px; border: 1px solid #344654; border-radius: 4px; background: #17232e; color: #dce7ef; font: inherit; font-size: 9px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
 .scenario-picker select:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
 .live-indicator { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px #56d79b77; }
@@ -136,7 +136,7 @@ input[type="range"] { width: 100%; height: 15px; margin: 0; accent-color: var(--
 @media (max-width: 680px) {
   .topbar { padding: 0 12px; }
   .scenario-picker { font-size: 8px; }
-  .scenario-picker select { max-width: 42vw; padding: 6px 20px 6px 6px; font-size: 8px; }
+  .scenario-picker select { max-width: 33vw; padding: 6px 20px 6px 6px; font-size: 8px; }
   .workspace { display: flex; flex-direction: column; }
   .simulation-panel { order: -1; min-height: 440px; }
   #simulation { min-height: 440px; }

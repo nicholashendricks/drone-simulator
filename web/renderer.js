@@ -163,8 +163,11 @@ export class DroneRenderer {
     this.skyPipeline = null;
     this.meshes = [];
     this.activeScenario = "hill-course";
+    this.activeVehicleRole = "drone";
     this.sampler = null;
-    this.droneCameraLocal = identityMat4();
+    this.quadcopterCameraLocal = identityMat4();
+    this.trackedCameraLocal = identityMat4();
+    this.activeVehicleCameraLocal = this.quadcopterCameraLocal;
     this.cameraAzimuth = -0.85;
     this.cameraElevation = 0.48;
     this.cameraDistance = 21;
@@ -190,6 +193,14 @@ export class DroneRenderer {
   setScenario(scenario) {
     this.activeScenario = scenario === "wind-tunnel" ? "wind-tunnel" : "hill-course";
     this.resetCamera();
+  }
+
+  setVehicleType(vehicleType) {
+    this.activeVehicleRole = vehicleType === "tracked" ? "tracked" : "drone";
+    this.activeVehicleCameraLocal = this.activeVehicleRole === "tracked"
+      ? this.trackedCameraLocal
+      : this.quadcopterCameraLocal;
+    this.cameraDistance = this.activeVehicleRole === "tracked" ? 12 : 21;
   }
 
   zoomBy(factor) {
@@ -394,8 +405,13 @@ export class DroneRenderer {
       const node = nodes[nodeIndex];
       if (!node) throw new Error(`Invalid node index in ${url}.`);
       const matrix = multiplyMat4(parentMatrix, nodeTransform(node));
-      if (role === "drone" && node.camera !== undefined) {
-        this.droneCameraLocal = matrix;
+      if ((role === "drone" || role === "tracked") && node.camera !== undefined) {
+        if (role === "tracked") {
+          this.trackedCameraLocal = matrix;
+        } else {
+          this.quadcopterCameraLocal = matrix;
+        }
+        if (role === this.activeVehicleRole) this.activeVehicleCameraLocal = matrix;
       }
       if (node.mesh !== undefined) {
         const mesh = gltf.meshes?.[node.mesh];
@@ -560,7 +576,7 @@ export class DroneRenderer {
       this.cameraElevation,
       this.cameraDistance,
       this.firstPerson ? cameraPose : null,
-      this.droneCameraLocal,
+      this.activeVehicleCameraLocal,
       this.activeScenario === "wind-tunnel" ? [0, 0, 1.55] : [5, 0.5, 1.2],
     );
     const encoder = this.device.createCommandEncoder();
@@ -595,10 +611,12 @@ export class DroneRenderer {
       },
     });
     for (const mesh of this.meshes) {
-      if (this.firstPerson && mesh.role === "drone") continue;
+      if ((mesh.role === "drone" || mesh.role === "tracked")
+        && mesh.role !== this.activeVehicleRole) continue;
+      if (this.firstPerson && mesh.role === this.activeVehicleRole) continue;
       if (mesh.role === "world" && this.activeScenario !== "hill-course") continue;
       if (mesh.role === "wind-tunnel" && this.activeScenario !== "wind-tunnel") continue;
-      const model = mesh.role === "drone" && cameraPose
+      const model = mesh.role === this.activeVehicleRole && cameraPose
         ? droneModelMatrix(cameraPose.position, cameraPose.attitude)
         : identityMat4();
       const uniforms = new Float32Array(60);
