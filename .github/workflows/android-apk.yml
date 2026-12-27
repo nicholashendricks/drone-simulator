@@ -63,7 +63,7 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          gradle --no-daemon --stacktrace :app:assembleRelease
+          gradle --no-daemon --stacktrace -p android :app:assembleRelease
           cp android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/drone-simulator.apk"
           unzip -l "$RUNNER_TEMP/drone-simulator.apk" | grep -q 'assets/index.html'
           unzip -l "$RUNNER_TEMP/drone-simulator.apk" | grep -q 'assets/sim.wasm'
