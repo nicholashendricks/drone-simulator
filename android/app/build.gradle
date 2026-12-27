@@ -5,7 +5,7 @@ plugins {
 def signingStore = System.getenv("ANDROID_KEYSTORE_FILE")
 def signingPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
 def signingAlias = System.getenv("ANDROID_KEY_ALIAS")
-def keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+def signingKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
 def runNumber = System.getenv("GITHUB_RUN_NUMBER")?.toInteger() ?: 1
 def buildSha = System.getenv("GITHUB_SHA")
 
@@ -23,12 +23,12 @@ android {
 
     signingConfigs {
         release {
-            if (signingStore && signingPassword && signingAlias && keyPassword) {
+            if (signingStore && signingPassword && signingAlias && signingKeyPassword) {
                 storeFile file(signingStore)
                 storeType "PKCS12"
                 storePassword signingPassword
                 keyAlias signingAlias
-                keyPassword keyPassword
+                keyPassword signingKeyPassword
             }
         }
     }
@@ -36,7 +36,7 @@ android {
     buildTypes {
         release {
             minifyEnabled false
-            if (signingStore && signingPassword && signingAlias && keyPassword) {
+            if (signingStore && signingPassword && signingAlias && signingKeyPassword) {
                 signingConfig signingConfigs.release
             }
         }
@@ -52,7 +52,7 @@ android {
 tasks.configureEach { task ->
     if (task.name == "packageRelease") {
         task.doFirst {
-            if (!signingStore || !signingPassword || !signingAlias || !keyPassword) {
+            if (!signingStore || !signingPassword || !signingAlias || !signingKeyPassword) {
                 throw new GradleException("Android release signing secrets are required.")
             }
         }
