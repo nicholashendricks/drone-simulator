@@ -1,0 +1,58 @@
+plugins {
+    id "com.android.application"
+}
+
+def signingStore = System.getenv("ANDROID_KEYSTORE_FILE")
+def signingPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+def signingAlias = System.getenv("ANDROID_KEY_ALIAS")
+def keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+
+android {
+    namespace "com.dronesimulator.app"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.dronesimulator.app"
+        minSdk 31
+        targetSdk 35
+        versionCode (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
+        versionName System.getenv("GITHUB_SHA")?.take(7) ?: "local"
+    }
+
+    signingConfigs {
+        release {
+            if (signingStore && signingPassword && signingAlias && keyPassword) {
+                storeFile file(signingStore)
+                storeType "PKCS12"
+                storePassword signingPassword
+                keyAlias signingAlias
+                keyPassword keyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (signingStore && signingPassword && signingAlias && keyPassword) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    sourceSets {
+        main {
+            assets.srcDirs = ["src/main/assets", "../../web"]
+        }
+    }
+}
+
+tasks.configureEach { task ->
+    if (task.name == "packageRelease") {
+        task.doFirst {
+            if (!signingStore || !signingPassword || !signingAlias || !keyPassword) {
+                throw new GradleException("Android release signing secrets are required.")
+            }
+        }
+    }
+}

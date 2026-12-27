@@ -31,6 +31,14 @@ component values are generic estimates, not verified real-product specifications
 - [Machinery Guidelines](docs/machinery-guidelines.md)
 - [Sensor Guidelines](docs/sensor-guidelines.md)
 
+## Install on Android
+
+[Download the latest Android installer (APK)](https://github.com/nicholashendricks/drone-simulator/releases/latest/download/drone-simulator.apk).
+Install the downloaded APK when Android prompts you. The APK bundles the
+simulator, WebAssembly module, levels, and graphics assets, so it works offline
+from its first launch. Requires Android 12 or later and a device with WebGPU
+support for 3D rendering.
+
 ## Run the prototype
 
 Requirements: Rust toolchain and a WebGPU-enabled browser. The web build uses
@@ -57,4 +65,4 @@ files and applies updates automatically; cached files are used offline.
 2. Replace prototype parameters with sourced, product-backed assets.
 3. Build the versioned glTF extension and in-house asset loader.
 4. Expand the physics core and add land and water vehicle types.
-5. Add Android and iOS support after the desktop prototype.
+5. Add iOS support after the desktop prototype.

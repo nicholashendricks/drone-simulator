@@ -1,2 +1,6 @@
 /target/
 /web/sim.wasm
+/android/.gradle/
+/android/local.properties
+/android/**/*.jks
+/android/**/*.p12

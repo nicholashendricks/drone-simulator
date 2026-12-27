@@ -29,15 +29,18 @@ vehicle states, and mission outcomes understandable.
 ## Technical direction
 
 - Deliver an installable, offline-capable browser app (PWA) using browser-
-  provided WebGPU.
+  provided WebGPU, plus an Android APK that bundles the same app assets for
+  standalone offline use.
 - Implement physics and simulation in Rust compiled to WebAssembly. Build the
   UI from hand-authored HTML/CSS and the WebGPU renderer and browser host in
   plain JavaScript. Keep all code in-house; do not use TypeScript or
   third-party runtime libraries.
 - Use browser and operating-system APIs as hardware/platform interfaces; do
   not write GPU drivers or browser implementations.
-- Build and validate desktop support on Windows and Linux first. Add Android
-  and iOS after the desktop vertical slice; target high-end phones.
+- Build and validate desktop support on Windows and Linux first. Android uses
+  a native WebView shell with bundled assets and no network permission; target
+  Android 12+ devices with WebGPU support. Add iOS after the desktop vertical
+  slice.
 - Store vehicle designs and run results locally. Cloud accounts and sync are
   outside the first release.
 - Runs should be repeatable on the same device and build. Small numerical
@@ -298,6 +301,11 @@ When online, app assets refresh from the network and update the offline cache.
 An installed app automatically activates service-worker updates and reloads
 open app windows to the new version; offline launches use the most recently
 cached shell and assets.
+
+The Android APK includes the generated WebAssembly module and bundled levels
+inside the package. Its local HTTPS asset origin lets the WebView run the same
+WebGPU app and service worker without requesting network access; reinstalling
+a newer signed APK updates the native shell and bundled assets.
 
 ## High-level system boundaries
 
